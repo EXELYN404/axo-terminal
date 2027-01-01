@@ -441,7 +441,11 @@ function renderModelGroups() {
       const title = document.createElement("strong");
       title.textContent = model.label;
       const note = document.createElement("small");
-      note.textContent = [model.note || model.base_url, toolHint(model)]
+      note.textContent = [
+        model.note || model.base_url,
+        model.local ? "lokal · tanpa llama.cpp" : null,
+        toolHint(model),
+      ]
         .filter(Boolean)
         .join(" · ");
       text.append(title, note);

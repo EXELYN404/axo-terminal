@@ -352,6 +352,8 @@ struct ModelView {
     note: String,
     hf_repo: Option<String>,
     quant: Option<String>,
+    /// Runs inside `axo` instead of behind a server the user has to start.
+    local: bool,
     tools: ToolScope,
     compact_prompt: bool,
     active: bool,
@@ -380,6 +382,7 @@ async fn models(State(state): State<AppState>) -> Json<Vec<GroupView>> {
                 note: entry.note.clone(),
                 hf_repo: entry.hf_repo.clone(),
                 quant: entry.quant.clone(),
+                local: entry.local,
                 tools: entry.tools.clone(),
                 compact_prompt: entry.compact_prompt,
                 active: entry.id == active,
@@ -968,6 +971,8 @@ fn catalog_for(
                 note: "model yang dipakai saat axo dijalankan".into(),
                 hf_repo: None,
                 quant: None,
+                hf_file: None,
+                local: false,
                 api_key_env: None,
                 compact_prompt: false,
                 tools: axo_core::models::ToolScope::All(true),
@@ -1495,10 +1500,12 @@ mod tests {
             .iter()
             .find(|group| group.id == "uncensored")
             .expect("uncensored group");
-        assert_eq!(uncensored.models.len(), 1);
-        assert_eq!(uncensored.models[0].id, "LFM2.5-350M-Uncensored-i1");
+        assert_eq!(uncensored.models.len(), 2);
+        assert_eq!(uncensored.models[0].id, "dolphin3.0-qwen2.5-0.5b");
+        assert!(uncensored.models[0].local, "dolphin runs inside axo");
+        assert_eq!(uncensored.models[1].id, "LFM2.5-350M-Uncensored-i1");
         assert_eq!(
-            uncensored.models[0].hf_repo.as_deref(),
+            uncensored.models[1].hf_repo.as_deref(),
             Some("mradermacher/LFM2.5-350M-Uncensored-i1-GGUF")
         );
         let umum = groups.iter().find(|group| group.id == "umum").unwrap();

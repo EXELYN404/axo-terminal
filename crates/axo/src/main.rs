@@ -68,6 +68,27 @@ enum Command {
         /// The prompt to send.
         prompt: String,
     },
+    /// Run a GGUF model inside this process: download it, then open the UI.
+    Local {
+        /// Catalogue id (or the default local model).
+        #[arg(long)]
+        model: Option<String>,
+        /// Loopback port for the embedded chat endpoint. 0 picks a free one.
+        #[arg(long, default_value_t = 8977)]
+        port: u16,
+        /// Kuantisasi GGUF, mis. Q4_K_M (bawaan) atau Q8_0 (jauh lebih cepat).
+        #[arg(long)]
+        quant: Option<String>,
+        /// Only download the weights, then exit.
+        #[arg(long)]
+        pull: bool,
+        /// Keep serving on the loopback port instead of opening the UI.
+        #[arg(long)]
+        serve: bool,
+        /// Answer one prompt and exit instead of opening the UI.
+        #[arg(long)]
+        prompt: Option<String>,
+    },
     /// Print the Axo banner and exit.
     Banner,
     /// Report configuration and the embedded tool contract.
@@ -75,6 +96,9 @@ enum Command {
     /// List the models the picker offers.
     Models,
 }
+
+/// The model `axo local` reaches for when nothing names one.
+const DEFAULT_LOCAL_MODEL: &str = "dolphin3.0-qwen2.5-0.5b";
 
 struct Resolved {
     base_url: String,
@@ -84,6 +108,7 @@ struct Resolved {
     workspace: PathBuf,
     context_window: usize,
     enabled_tools: Vec<String>,
+    compact_prompt: bool,
 }
 
 fn parse_tools(raw: Option<&str>) -> Vec<String> {
@@ -126,6 +151,7 @@ fn resolve(cli: &Cli) -> Resolved {
         workspace,
         context_window: cli.context_window.max(1_000),
         enabled_tools: parse_tools(cli.tools.as_deref()),
+        compact_prompt: false,
     }
 }
 
@@ -164,6 +190,8 @@ fn models_catalog(resolved: &Resolved) -> axo_core::Catalog {
                 note: "model yang dipakai saat axo dijalankan".into(),
                 hf_repo: None,
                 quant: None,
+                hf_file: None,
+                local: false,
                 api_key_env: None,
                 compact_prompt: false,
                 tools: axo_core::models::ToolScope::All(true),
@@ -208,6 +236,85 @@ fn print_banner(resolved: &Resolved) {
     println!();
 }
 
+/// Port the embedded engine listens on unless `--port` says otherwise.
+const DEFAULT_LOCAL_PORT: u16 = 8977;
+
+/// The catalogue entry for the selected model, when it is one `axo` runs
+/// itself rather than one it reaches over HTTP.
+fn local_entry(resolved: &Resolved) -> Option<axo_core::ModelEntry> {
+    models_catalog(resolved)
+        .find(&resolved.model)
+        .filter(|entry| entry.local)
+        .cloned()
+}
+
+fn local_file(entry: &axo_core::ModelEntry) -> anyhow::Result<(String, String)> {
+    let repo = entry
+        .hf_repo
+        .clone()
+        .ok_or_else(|| anyhow::anyhow!("{}: hf_repo kosong di katalog", entry.id))?;
+    let quant = entry.quant.clone().unwrap_or_else(|| "Q4_K_M".to_string());
+    let file = entry
+        .hf_file
+        .clone()
+        .unwrap_or_else(|| axo_local::download::file_for_quant(&repo, &quant));
+    Ok((repo, file))
+}
+
+/// Downloads the weights when they are missing, then serves the model from this
+/// process. The returned `Resolved` points every later step at the loopback
+/// endpoint, so the agent loop, tools and UI need no local-model branch.
+async fn start_local(
+    base: &Resolved,
+    entry: &axo_core::ModelEntry,
+    port: u16,
+) -> anyhow::Result<(Resolved, axo_local::LocalServer)> {
+    let (repo, file) = local_file(entry)?;
+    let path = axo_local::engine::ensure_weights(&base.home, &entry.id, &repo, &file).await?;
+
+    eprintln!("memuat {} dari {}", entry.label, path.display());
+    let id = entry.id.clone();
+    let model = tokio::task::spawn_blocking(move || axo_local::Model::load(&path, id)).await??;
+    let context = entry.context_window.min(model.context_length());
+    let server = axo_local::start(model, entry.id.clone(), port).await?;
+    eprintln!(
+        "{} siap · {} · context {} token · tanpa llama.cpp",
+        entry.label, server.base_url, context
+    );
+
+    let enabled_tools = match &entry.tools {
+        axo_core::models::ToolScope::Only(names) => names.clone(),
+        axo_core::models::ToolScope::All(_) => base.enabled_tools.clone(),
+    };
+
+    Ok((
+        Resolved {
+            base_url: server.base_url.clone(),
+            api_key: Some("local".to_string()),
+            model: entry.id.clone(),
+            home: base.home.clone(),
+            workspace: base.workspace.clone(),
+            context_window: context,
+            enabled_tools,
+            compact_prompt: entry.compact_prompt,
+        },
+        server,
+    ))
+}
+
+fn tui_options(resolved: &Resolved, session: &str) -> axo_tui::TuiOptions {
+    axo_tui::TuiOptions {
+        model: resolved.model.clone(),
+        base_url: resolved.base_url.clone(),
+        workspace: resolved.workspace.clone(),
+        home: resolved.home.clone(),
+        session_id: session.to_string(),
+        enabled_tools: resolved.enabled_tools.clone(),
+        context_window: resolved.context_window,
+        compact_prompt: resolved.compact_prompt,
+    }
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
@@ -219,9 +326,80 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let cli = Cli::parse();
-    let resolved = resolve(&cli);
+    let mut resolved = resolve(&cli);
+    let command = cli.command.unwrap_or(Command::Tui);
 
-    match cli.command.unwrap_or(Command::Tui) {
+    // A local catalogue entry brings its own backend: the weights are fetched
+    // here, in the terminal, and inference runs inside this process.
+    let mut local_server: Option<axo_local::LocalServer> = None;
+    if !matches!(
+        command,
+        Command::Local { .. } | Command::Banner | Command::Doctor | Command::Models
+    ) {
+        if let Some(entry) = local_entry(&resolved) {
+            let (local, server) = start_local(&resolved, &entry, DEFAULT_LOCAL_PORT).await?;
+            resolved = local;
+            local_server = Some(server);
+        }
+    }
+
+    let outcome = match command {
+        Command::Local {
+            model,
+            port,
+            quant,
+            pull,
+            serve,
+            prompt,
+        } => {
+            let catalog = models_catalog(&resolved);
+            let wanted = model.unwrap_or_else(|| DEFAULT_LOCAL_MODEL.to_string());
+            let mut entry = catalog.find(&wanted).cloned().ok_or_else(|| {
+                anyhow::anyhow!("{wanted} tidak ada di katalog; jalankan `axo models`")
+            })?;
+            if let Some(quant) = quant {
+                // A different quant is a different file name, so the pinned
+                // name from the catalogue has to go with it.
+                entry.quant = Some(quant);
+                entry.hf_file = None;
+            }
+
+            if pull {
+                let (repo, file) = local_file(&entry)?;
+                let path =
+                    axo_local::engine::ensure_weights(&resolved.home, &entry.id, &repo, &file)
+                        .await?;
+                println!("{} siap: {}", entry.label, path.display());
+                return Ok(());
+            }
+
+            let (local, server) = start_local(&resolved, &entry, port).await?;
+            if serve {
+                println!("{}", local.base_url);
+                tokio::signal::ctrl_c().await?;
+                server.stop();
+                return Ok(());
+            }
+            let outcome = match prompt {
+                Some(prompt) => {
+                    let client = client(&local)?;
+                    run_once(client, tui_options(&local, "cli"), prompt).await
+                }
+                None => {
+                    let client = client(&local)?;
+                    let executor = executor(&local, &client);
+                    axo_tui::run(
+                        (*client).clone(),
+                        executor,
+                        tui_options(&local, "tui"),
+                        local.model.clone(),
+                    )
+                    .await
+                }
+            };
+            server.stop();
+            outcome
+        }
         Command::Banner => {
             print_banner(&resolved);
             Ok(())
@@ -275,16 +453,7 @@ async fn main() -> anyhow::Result<()> {
         }
         Command::Run { prompt } => {
             let client = client(&resolved)?;
-            let options = axo_tui::TuiOptions {
-                model: resolved.model.clone(),
-                base_url: resolved.base_url.clone(),
-                workspace: resolved.workspace.clone(),
-                home: resolved.home.clone(),
-                session_id: "cli".to_string(),
-                enabled_tools: resolved.enabled_tools.clone(),
-                context_window: resolved.context_window,
-            };
-            run_once(client, options, prompt).await
+            run_once(client, tui_options(&resolved, "cli"), prompt).await
         }
         Command::Serve { bind, token } => {
             let options = axo_web::ServeOptions {
@@ -303,19 +472,16 @@ async fn main() -> anyhow::Result<()> {
         }
         Command::Tui => {
             let client = client(&resolved)?;
-            let options = axo_tui::TuiOptions {
-                model: resolved.model.clone(),
-                base_url: resolved.base_url.clone(),
-                workspace: resolved.workspace.clone(),
-                home: resolved.home.clone(),
-                session_id: "tui".to_string(),
-                enabled_tools: resolved.enabled_tools.clone(),
-                context_window: resolved.context_window,
-            };
+            let options = tui_options(&resolved, "tui");
             let executor = executor(&resolved, &client);
             axo_tui::run((*client).clone(), executor, options, resolved.model).await
         }
+    };
+
+    if let Some(server) = local_server {
+        server.stop();
     }
+    outcome
 }
 
 async fn run_once(

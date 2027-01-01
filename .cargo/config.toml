@@ -1,0 +1,11 @@
+# Local inference is CPU inference. Candle only compiles its AVX2 quantised
+# kernels when the target allows them, and without them a GGUF model runs about
+# ten times slower (1.7 tok/s instead of 17). x86-64-v3 is every x86 CPU since
+# 2013 (Haswell): build with
+#   RUSTFLAGS="-C target-cpu=x86-64" cargo build --release
+# for older hardware. aarch64/Termux already gets NEON by default.
+[target.x86_64-unknown-linux-gnu]
+rustflags = ["-C", "target-cpu=x86-64-v3"]
+
+[target.x86_64-unknown-linux-musl]
+rustflags = ["-C", "target-cpu=x86-64-v3"]

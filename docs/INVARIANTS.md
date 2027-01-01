@@ -283,3 +283,37 @@ berkedip tanpa arti. `SseObserver` menyimpan `last_phase` dan melewati nilai
 yang sama; `finished()` juga lewat jalur itu agar `idle` tidak dikirim dua kali.
 
 Uji: `repeated_phases_are_not_repeated_on_the_wire`.
+
+## 23. Model lokal tidak boleh butuh llama.cpp atau proses kedua
+
+`axo local` mengunduh GGUF di terminal lalu menjalankannya di dalam proses `axo`
+(candle). Tidak ada `llama.cpp`, tidak ada server yang harus dinyalakan sendiri,
+tidak ada `OPENAI_API_KEY`. Endpoint `/v1/chat/completions` hanya mendengarkan
+`127.0.0.1` dan bentuknya sama dengan provider jauh, supaya `Agent`,
+`LlmClient`, dan UI web tidak punya cabang khusus.
+
+Yang tidak boleh dilonggarkan:
+
+- unduhan ditulis ke `<file>.part` dan baru di-`rename` setelah jumlah byte
+  sesuai `content-length`; file terpotong tidak boleh terlihat selesai;
+- bobot dibaca langsung dari GGUF (tetap terkuantisasi), tidak didekuantisasi ke
+  disk;
+- penanda giliran disisipkan sebagai id token, bukan teks;
+- tokenizer yang dibangun dari metadata GGUF harus identik dengan
+  `tokenizer.json` asli (uji paritas 6 sampel).
+
+Uji: `file_names_follow_the_quant`, `the_rebuilt_tokenizer_matches_hugging_face`,
+`a_local_model_answers_and_reports_speed` (butuh `AXO_TEST_GGUF`).
+
+## 24. Tanpa flag target AVX2, inferensi lokal 10x lebih lambat
+
+Kernel kuantisasi candle hanya dikompilasi kalau target mengizinkan AVX2
+(`#[cfg(target_feature = "avx2")]`). Build x86_64 bawaan rustc berjalan di jalur
+skalar: Q4_K_M 1,7 tok/s menjadi ±0,2 tok/s. Karena itu `.cargo/config.toml`
+memasang `-C target-cpu=x86-64-v3` untuk x86_64 Linux; perangkat pra-2013 harus
+membangun sendiri dengan `-C target-cpu=x86-64` dan menerima laju itu.
+
+Diukur pada 4 vCPU: Q4_K_M 1,7 tok/s, Q4_0 16,9 tok/s, Q8_0 17,9 tok/s.
+
+Jangan menghapus flag itu tanpa menggantinya dengan setara; jangan pula
+menjanjikan kecepatan llama.cpp untuk kuantisasi k-quant di jalur candle.

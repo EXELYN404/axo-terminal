@@ -21,7 +21,8 @@ axo-terminal/
 │   │   └── presence.rs         state agen → label fase di status bar
 │   ├── axo-tui/                ratatui + crossterm, header naga + panel fakta agen
 │   ├── axo-web/                axum + rust-embed, SSE chat, aset web embedded
-│   └── axo/                    binary `axo`: tui | serve | run | banner | doctor
+│   │   └── axo-local/          inferensi lokal: unduh GGUF, candle, /v1 loopback
+│   └── axo/                    binary `axo`: tui | serve | run | local | banner | doctor
 ├── assets/
 │   ├── axo-mascot/             paket maskot asli dari repo axo (50 berkas, utuh)
 │   ├── axo-mascot.png          logo/avatar/favicon
@@ -48,6 +49,28 @@ composer ──► Agent::run_turn
                 │  maybe_compact()  → summary + tail ke SQLite
                 └─ TurnObserver: status bar TUI / SSE klien web
 ```
+
+Alur satu turn dengan model lokal (`axo local`, tanpa llama.cpp):
+
+```
+axo local ──► ensure_weights
+                │  ada? pakai. belum? unduh ke ~/.axo/models/<id>/<file>.part
+                │  ukuran byte harus cocok, lalu rename
+                ├─ Model::load
+                │    gguf_file::Content → tokenizer dari metadata GGUF
+                │    quantized_qwen2::ModelWeights (bobot Q4/Q8 tetap terkuantisasi)
+                └─ server::start (127.0.0.1:8977)
+                     POST /v1/chat/completions
+                       ├─ stream=false → satu JSON + usage
+                       └─ stream=true  → SSE chunk per delta, usage, [DONE]
+                     generate: prefill prompt → sampler → decode per token,
+                     dibatalkan lewat flag yang sama dengan CancelToken
+```
+
+Karena permukaannya OpenAI-compatible, `Agent`, `LlmClient`, `SseObserver` dan UI
+web tidak punya cabang khusus model lokal: `Resolved.base_url` cukup diarahkan ke
+loopback. Prompt ChatML disusun sebagai id token (`<|im_start|>`/`<|im_end|>`),
+bukan sebagai teks, karena BPE akan memecah penanda itu menjadi beberapa token.
 
 ## Anggaran memori (target RSS 30–50 MB, 24 jam nonstop)
 

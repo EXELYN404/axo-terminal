@@ -30,6 +30,14 @@ pub struct ModelEntry {
     pub hf_repo: Option<String>,
     #[serde(default)]
     pub quant: Option<String>,
+    /// Exact GGUF file name. Left out when the repo follows the
+    /// `<base>-<quant>.gguf` convention, which is the usual case.
+    #[serde(default)]
+    pub hf_file: Option<String>,
+    /// Weights run by `axo` itself: selection downloads the GGUF in the
+    /// terminal and starts the in-process engine, with no server to run.
+    #[serde(default)]
+    pub local: bool,
     /// Env var that must hold a key before the model can answer.
     #[serde(default)]
     pub api_key_env: Option<String>,
@@ -147,11 +155,18 @@ mod tests {
             .iter()
             .find(|group| group.id == "uncensored")
             .expect("the uncensored group exists");
-        assert_eq!(group.models.len(), 1, "uncensored stands alone");
-        let model = &group.models[0];
-        assert_eq!(model.id, "LFM2.5-350M-Uncensored-i1");
+        assert_eq!(group.models.len(), 2, "uncensored offers two local models");
+        let dolphin = &group.models[0];
+        assert_eq!(dolphin.id, "dolphin3.0-qwen2.5-0.5b");
+        assert!(dolphin.local, "dolphin runs inside axo");
         assert_eq!(
-            model.hf_repo.as_deref(),
+            dolphin.hf_file.as_deref(),
+            Some("Dolphin3.0-Qwen2.5-0.5B-Q4_K_M.gguf")
+        );
+        let lfm = &group.models[1];
+        assert_eq!(lfm.id, "LFM2.5-350M-Uncensored-i1");
+        assert_eq!(
+            lfm.hf_repo.as_deref(),
             Some("mradermacher/LFM2.5-350M-Uncensored-i1-GGUF")
         );
         assert!(catalog.find("qwen2.5-7b-instruct").is_some());
@@ -191,6 +206,8 @@ mod tests {
                 note: String::new(),
                 hf_repo: None,
                 quant: None,
+                hf_file: None,
+                local: false,
                 api_key_env: None,
                 compact_prompt: false,
                 tools: ToolScope::All(true),

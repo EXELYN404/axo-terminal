@@ -68,7 +68,7 @@ jobs:
           out="axo-${version}-x86_64-unknown-linux-gnu"
           mkdir -p "dist/$out"
           install -m 0755 target/release/axo "dist/$out/axo"
-          cp README.md docs/TERMUX.md docs/VERIFIKASI-MODEL.md "dist/$out/"
+          cp README.md docs/TERMUX.md docs/VERIFIKASI-MODEL.md docs/LOKAL.md "dist/$out/"
           tar -C dist -czf "dist/$out.tar.gz" "$out"
           (cd dist && sha256sum "$out.tar.gz" > "$out.tar.gz.sha256")
           ls -l dist

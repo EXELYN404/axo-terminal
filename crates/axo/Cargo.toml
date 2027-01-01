@@ -14,6 +14,7 @@ path = "src/main.rs"
 axo-core = { path = "../axo-core" }
 axo-tui = { path = "../axo-tui" }
 axo-web = { path = "../axo-web" }
+axo-local = { path = "../axo-local" }
 anyhow.workspace = true
 clap.workspace = true
 tokio.workspace = true

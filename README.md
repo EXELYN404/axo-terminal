@@ -5,7 +5,7 @@ an embedded web app — persistent memory across sessions, sixty tool schemas, a
 footprint that fits a phone.
 
 [![CI](https://github.com/EXELYN404/axo-terminal/actions/workflows/ci.yml/badge.svg)](https://github.com/EXELYN404/axo-terminal/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-0.1.2-informational)](https://github.com/EXELYN404/axo-terminal/releases)
+[![Version](https://img.shields.io/badge/version-0.1.3-informational)](https://github.com/EXELYN404/axo-terminal/releases)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-1.78%2B-orange)](Cargo.toml)
 
@@ -110,7 +110,20 @@ export AXO_API_KEY=...                       # or OPENAI_API_KEY
 ./target/release/axo serve --bind 0.0.0.0:8080
 ```
 
-To use a local model instead of a hosted one:
+To run a model without any provider at all — weights download in the terminal
+and inference happens inside `axo`, with no `llama.cpp` next to it:
+
+```sh
+./target/release/axo local                   # Dolphin 3.0 Qwen2.5 0.5B Q4_K_M, 379 MB, once
+./target/release/axo local --quant Q8_0      # same model, ten times faster, 531 MB
+./target/release/axo local --serve           # keep the loopback endpoint, no UI
+```
+
+`docs/LOKAL.md` covers the download layout, the measured speeds per quantisation,
+and why the release build needs AVX2.
+
+A bigger model can also be served the old way, by anything that speaks the OpenAI
+API:
 
 ```sh
 scripts/dev/local-model.sh                   # llama.cpp behind an OpenAI API
@@ -240,6 +253,11 @@ listed under a `Dari AXO_MODEL` group, so the picker never hides the active one.
 Entries also declare a `tools` policy — `true`, `false`, or a list of names — which
 is what keeps a 350M model from receiving a prompt larger than its context.
 
+An entry with `"local": true` is run by `axo` itself instead of behind a server.
+It names the weights (`hf_repo`, `quant`, optional `hf_file`) and, the first time
+it is selected, the GGUF is downloaded in the terminal into
+`~/.axo/models/<id>/`. No `llama.cpp`, no second process, no API key.
+
 ## Tool catalogue
 
 Sixty schemas are frozen into `spec/axo-contract.json`; forty are wired to real
@@ -272,6 +290,7 @@ axo-terminal/
 │   ├── axo-core/     engine: turn loop, transport, tools, memory, budget
 │   ├── axo-tui/      terminal interface: header, transcript, composer, status
 │   ├── axo-web/      HTTP surface: routes, SSE, embedded assets
+│   ├── axo-local/    local inference: GGUF download, candle engine, loopback /v1
 │   └── axo/          binary: CLI, configuration resolution, wiring
 ├── spec/             frozen contract and model catalogue
 ├── assets/           web interface and mascot package
@@ -309,6 +328,14 @@ axo-terminal/
 | File | Responsibility |
 |---|---|
 | `lib.rs` | axum router, token guard, SSE chat stream, session and model endpoints, asset serving |
+
+### `crates/axo-local` — local inference
+
+| Module | Responsibility |
+|---|---|
+| `download.rs` | Hugging Face resolve URLs, `.part` file, byte-exact completion check, progress on stderr |
+| `engine.rs` | GGUF → candle weights, tokenizer rebuilt from GGUF metadata, ChatML ids, sampling loop with cancellation |
+| `server.rs` | `/v1/models` and `/v1/chat/completions` on loopback, stream and non-stream, usage accounting |
 
 ### `crates/axo` — binary
 
@@ -359,7 +386,7 @@ prompts are not trimmed, and persistent memory and compaction are never removed.
 ```sh
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace                       # 173 tests
+cargo test --workspace                       # 180 tests
 scripts/dev/mock-llm.py 8971 &               # provider without a key
 scripts/dev/smoke-test.sh ./target/release/axo
 scripts/dev/soak.sh ./target/release/axo 200
@@ -375,8 +402,11 @@ the release binary.
 | Metric | Value |
 |---|---|
 | Tool schemas | 60 dispatched, 40 wired end to end, 20 refuse with a reason |
-| Tests | 173 (`cargo test --workspace`) |
-| Release binary | 6.9 MiB, `opt-level=z`, LTO, strip, `panic=abort` |
+| Tests | 180 (`cargo test --workspace`) |
+| Release binary | 9.4 MiB, `opt-level=z`, LTO, strip, `panic=abort`, candle kernels at `opt-level=3` |
+| Local model, Q8_0 0.5B | 17.9 tok/s, RSS ≈ 1.2 GB, no `llama.cpp` |
+| Local model, Q4_K_M 0.5B | 1.7 tok/s, RSS ≈ 0.9 GB (k-quant kernels are not vectorised) |
+| Tokenizer parity | 6/6 samples identical to `tokenizer.json` |
 | Idle RSS | 9.7 MB |
 | Peak RSS | 14.3 MB over 200 consecutive turns with compaction active |
 | Web surface | 17 routes, token-guarded, SSE streaming |
@@ -393,6 +423,7 @@ rather than estimated; the soak script reproduces the memory curve.
 | `docs/INVARIANTS.md` | rules that must survive every change |
 | `docs/AUDIT-FINAL.md` | what was measured, how, and what it proved |
 | `docs/TERMUX.md` | phone and Chromebook setup, battery and wake-lock notes |
+| `docs/LOKAL.md` | local models: download, quants, speeds, tokenizer parity |
 | `docs/VERIFIKASI-MODEL.md` | real-model runs and the defects they exposed |
 | `docs/AUDIT-TAHAP1.md` | first-stage audit, kept for the record |
 

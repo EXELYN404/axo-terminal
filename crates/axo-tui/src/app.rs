@@ -371,6 +371,8 @@ pub struct TuiOptions {
     pub session_id: String,
     pub enabled_tools: Vec<String>,
     pub context_window: usize,
+    /// Small local models drown in the long system prompt.
+    pub compact_prompt: bool,
 }
 
 /// Runs the TUI until the user quits. `make_client` supplies the streaming
@@ -396,6 +398,7 @@ pub async fn run<B: ChatBackend + 'static>(
         options.session_id.clone(),
         config,
     );
+    agent.set_compact_prompt(options.compact_prompt);
     agent.hydrate()?;
 
     // Collected once: the header is a snapshot of the agent at start-up.

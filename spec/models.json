@@ -19,6 +19,21 @@
       "label": "Uncensored",
       "models": [
         {
+          "id": "dolphin3.0-qwen2.5-0.5b",
+          "label": "Dolphin 3.0 Qwen2.5 0.5B",
+          "base_url": "http://127.0.0.1:8977/v1",
+          "context_window": 32768,
+          "hf_repo": "bartowski/Dolphin3.0-Qwen2.5-0.5B-GGUF",
+          "quant": "Q4_K_M",
+          "hf_file": "Dolphin3.0-Qwen2.5-0.5B-Q4_K_M.gguf",
+          "local": true,
+          "note": "0.5B Q4_K_M 379 MB · diunduh sekali, jalan di dalam axo · tanpa llama.cpp",
+          "tools": [
+            "terminal"
+          ],
+          "compact_prompt": true
+        },
+        {
           "id": "LFM2.5-350M-Uncensored-i1",
           "label": "LFM2.5 350M Uncensored",
           "base_url": "http://127.0.0.1:8976/v1",
@@ -29,7 +44,8 @@
           "tools": [
             "terminal"
           ],
-          "compact_prompt": true
+          "compact_prompt": true,
+          "local": true
         }
       ]
     },
