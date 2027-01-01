@@ -659,7 +659,8 @@ async function streamTurn(message) {
       } else if (event === "tool") {
         hideTyping();
         const started = data.startsWith("▸");
-        chip(data, started ? "" : "done");
+        const failed = data.startsWith("✗");
+        chip(data, started ? "" : failed ? "error" : "done");
         if (!answer && !started) showTyping();
       } else if (event === "error") {
         hideTyping();

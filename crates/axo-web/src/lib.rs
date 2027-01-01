@@ -754,8 +754,20 @@ impl TurnObserver for SseObserver {
     }
 
     fn tool_finished(&mut self, result: &ToolResult) {
-        let mark = if result.ok { "✓" } else { "✗" };
-        self.emit("tool", format!("{mark} {}", result.name));
+        if result.ok {
+            self.emit("tool", format!("✓ {}", result.name));
+            return;
+        }
+        let reason = result
+            .content
+            .lines()
+            .find(|line| !line.trim().is_empty())
+            .unwrap_or("gagal tanpa pesan")
+            .trim()
+            .chars()
+            .take(160)
+            .collect::<String>();
+        self.emit("tool", format!("✗ {}: {reason}", result.name));
     }
 
     fn finished(&mut self, _text: &str) {
@@ -1485,6 +1497,20 @@ mod tests {
             Some("LFM2.5-350M-Uncensored-i1"),
             "the choice has to survive a restart"
         );
+    }
+
+    #[test]
+    fn a_failed_tool_event_carries_the_reason() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let mut observer = SseObserver {
+            tx,
+            last_phase: None,
+        };
+        observer.tool_finished(&ToolResult::error("terminal", "mail: command not found"));
+        let frame = rx.try_recv().expect("one frame");
+        let text = format!("{frame:?}");
+        assert!(text.contains('✗'), "{text}");
+        assert!(text.contains("mail: command not found"), "{text}");
     }
 
     #[tokio::test]
