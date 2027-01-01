@@ -97,6 +97,7 @@ menghentikan turn: perintah `terminal` yang sedang jalan ikut dimatikan.
 | `scripts/build-termux.sh` | build Termux/Chromebook + pengingat setelan |
 | `scripts/dev/mock-llm.py` | model tiruan SSE untuk uji tanpa kunci API |
 | `scripts/dev/local-model.sh` | jalankan llama.cpp lokal sebagai provider sungguhan |
+| `docs/VERIFIKASI-MODEL.md` | hasil uji dengan model sungguhan dan bug yang ditemukan |
 | `scripts/dev/tui-snapshot.py` | render TUI tanpa terminal (pyte) untuk cek banner/transcript |
 | `scripts/dev/soak.sh` | uji rendam: banyak turn + pembatalan, cek RSS bocor |
 | `scripts/dev/smoke-test.sh` | uji gate token, turn, pembatalan, endpoint |
