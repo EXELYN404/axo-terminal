@@ -188,6 +188,8 @@ memakai `▓` agar siluet tetap terbaca.
 | Integritas 50 berkas maskot vs repo `axo` | 50/50 identik |
 | Kontrak tool di binary | 60 tool, 28 toolset, 10 prompt |
 | `axo banner` | 12 baris, simetris kiri-kanan, 16 piksel fitur |
+| `cargo build --release` | lolos, binary `axo` 5,3 MB (strip + lto + opt-level z) |
+| RSS binary release saat melayani web (idle) | `VmRSS` 8,0 → 8,5 MB setelah satu request (target 30–50 MB; ukur ulang saat turn penuh di Tahap 4) |
 
 ## 9. Risiko yang dicatat
 
