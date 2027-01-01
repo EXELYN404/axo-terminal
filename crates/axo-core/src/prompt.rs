@@ -45,7 +45,8 @@ pub struct SystemPrompt {
 impl SystemPrompt {
     /// The prompt as one string, tiers joined in Hermes' order.
     pub fn render(&self) -> String {
-        let mut out = String::with_capacity(self.stable.len() + self.context.len() + self.volatile.len() + 8);
+        let mut out =
+            String::with_capacity(self.stable.len() + self.context.len() + self.volatile.len() + 8);
         out.push_str(&self.stable);
         if !self.context.is_empty() {
             out.push_str("\n\n");
@@ -132,7 +133,11 @@ pub fn build(inputs: &PromptInputs, enabled_tools: &[&str]) -> SystemPrompt {
         push_volatile(line, "# Runtime environment");
     }
 
-    SystemPrompt { stable, context, volatile }
+    SystemPrompt {
+        stable,
+        context,
+        volatile,
+    }
 }
 
 /// The tool names the contract exposes, for slot resolution and payloads.
@@ -188,7 +193,10 @@ mod tests {
 
     #[test]
     fn soul_overrides_identity() {
-        let inputs = PromptInputs { soul: Some("You are Hermes Agent, built by Nous Research. Be terse.".into()), ..Default::default() };
+        let inputs = PromptInputs {
+            soul: Some("You are Hermes Agent, built by Nous Research. Be terse.".into()),
+            ..Default::default()
+        };
         let built = build(&inputs, &[]);
         assert!(built.stable.starts_with("You are AXO AGENT"));
         assert!(built.stable.contains("Be terse."));

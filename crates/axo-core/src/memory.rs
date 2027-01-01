@@ -43,13 +43,19 @@ impl Store {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let store = Self { conn: Connection::open(path)? };
+        let conn = Connection::open(path)?;
+        // The server opens this file from several request handlers; wait
+        // instead of failing when another writer holds the lock.
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        let store = Self { conn };
         store.migrate()?;
         Ok(store)
     }
 
     pub fn open_in_memory() -> Result<Self, MemoryError> {
-        let store = Self { conn: Connection::open_in_memory()? };
+        let store = Self {
+            conn: Connection::open_in_memory()?,
+        };
         store.migrate()?;
         Ok(store)
     }
@@ -91,14 +97,17 @@ impl Store {
         Ok(())
     }
 
-    pub fn append(&self, session_id: &str, message: &ChatMessage, now: i64) -> Result<i64, MemoryError> {
-        let seq: i64 = self
-            .conn
-            .query_row(
-                "SELECT COALESCE(MAX(seq), 0) + 1 FROM messages WHERE session_id = ?1",
-                params![session_id],
-                |row| row.get(0),
-            )?;
+    pub fn append(
+        &self,
+        session_id: &str,
+        message: &ChatMessage,
+        now: i64,
+    ) -> Result<i64, MemoryError> {
+        let seq: i64 = self.conn.query_row(
+            "SELECT COALESCE(MAX(seq), 0) + 1 FROM messages WHERE session_id = ?1",
+            params![session_id],
+            |row| row.get(0),
+        )?;
         self.conn.execute(
             "INSERT INTO messages (session_id, seq, payload, created_at) VALUES (?1, ?2, ?3, ?4)",
             params![session_id, seq, serde_json::to_string(message)?, now],
@@ -118,7 +127,9 @@ impl Store {
                  SELECT seq, payload FROM messages WHERE session_id = ?1 ORDER BY seq DESC LIMIT ?2
              ) ORDER BY seq ASC",
         )?;
-        let rows = stmt.query_map(params![session_id, limit as i64], |row| row.get::<_, String>(0))?;
+        let rows = stmt.query_map(params![session_id, limit as i64], |row| {
+            row.get::<_, String>(0)
+        })?;
         let mut out = Vec::new();
         for row in rows {
             out.push(serde_json::from_str(&row?)?);
@@ -127,7 +138,12 @@ impl Store {
     }
 
     /// One page of older history, walking backwards from `before_seq`.
-    pub fn page_before(&self, session_id: &str, before_seq: i64, limit: usize) -> Result<Vec<(i64, ChatMessage)>, MemoryError> {
+    pub fn page_before(
+        &self,
+        session_id: &str,
+        before_seq: i64,
+        limit: usize,
+    ) -> Result<Vec<(i64, ChatMessage)>, MemoryError> {
         let mut stmt = self.conn.prepare(
             "SELECT seq, payload FROM (
                  SELECT seq, payload FROM messages
@@ -156,9 +172,18 @@ impl Store {
 
     /// Replaces the whole transcript with a summary plus the kept tail: what
     /// context compaction does to the store.
-    pub fn replace_with_summary(&self, session_id: &str, summary: &ChatMessage, tail: &[ChatMessage], now: i64) -> Result<(), MemoryError> {
+    pub fn replace_with_summary(
+        &self,
+        session_id: &str,
+        summary: &ChatMessage,
+        tail: &[ChatMessage],
+        now: i64,
+    ) -> Result<(), MemoryError> {
         let tx = self.conn.unchecked_transaction()?;
-        tx.execute("DELETE FROM messages WHERE session_id = ?1", params![session_id])?;
+        tx.execute(
+            "DELETE FROM messages WHERE session_id = ?1",
+            params![session_id],
+        )?;
         let mut seq = 1i64;
         for msg in std::iter::once(summary).chain(tail.iter()) {
             tx.execute(
@@ -167,15 +192,46 @@ impl Store {
             )?;
             seq += 1;
         }
-        tx.execute("UPDATE sessions SET updated_at = ?2 WHERE id = ?1", params![session_id, now])?;
+        tx.execute(
+            "UPDATE sessions SET updated_at = ?2 WHERE id = ?1",
+            params![session_id, now],
+        )?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// Every session with its message count, newest first — what the web UI
+    /// shows as the conversation list.
+    pub fn list_sessions(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<(String, String, i64, usize)>, MemoryError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT s.id, COALESCE(s.title, ''), s.updated_at, COUNT(m.id)
+             FROM sessions s LEFT JOIN messages m ON m.session_id = s.id
+             GROUP BY s.id ORDER BY s.updated_at DESC LIMIT ?1",
+        )?;
+        let rows = stmt.query_map(params![limit as i64], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, i64>(3)? as usize,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
     }
 
     pub fn kv_get(&self, key: &str) -> Result<Option<String>, MemoryError> {
         Ok(self
             .conn
-            .query_row("SELECT value FROM kv WHERE key = ?1", params![key], |row| row.get(0))
+            .query_row("SELECT value FROM kv WHERE key = ?1", params![key], |row| {
+                row.get(0)
+            })
             .optional()?)
     }
 
@@ -199,7 +255,10 @@ pub struct MessageWindow {
 
 impl MessageWindow {
     pub fn with_capacity(capacity: usize) -> Self {
-        Self { messages: Vec::with_capacity(capacity.min(IN_MEMORY_BUFFER_MESSAGES)), evicted: 0 }
+        Self {
+            messages: Vec::with_capacity(capacity.min(IN_MEMORY_BUFFER_MESSAGES)),
+            evicted: 0,
+        }
     }
 
     pub fn push(&mut self, message: ChatMessage) {
@@ -241,7 +300,9 @@ pub struct MemoryFiles {
 
 impl MemoryFiles {
     pub fn new(home: impl AsRef<Path>) -> Self {
-        Self { dir: home.as_ref().to_path_buf() }
+        Self {
+            dir: home.as_ref().to_path_buf(),
+        }
     }
 
     pub fn memory_path(&self) -> PathBuf {
@@ -308,16 +369,28 @@ mod tests {
         let call = ToolCall {
             id: "call_1".into(),
             kind: "function".into(),
-            function: FunctionCall { name: "terminal".into(), arguments: r#"{"command":"ls"}"#.into() },
+            function: FunctionCall {
+                name: "terminal".into(),
+                arguments: r#"{"command":"ls"}"#.into(),
+            },
         };
         store
-            .append("s1", &ChatMessage::assistant_tool_calls(None, vec![call.clone()]), 2)
+            .append(
+                "s1",
+                &ChatMessage::assistant_tool_calls(None, vec![call.clone()]),
+                2,
+            )
             .unwrap();
-        store.append("s1", &ChatMessage::tool_result("call_1", "file.txt"), 3).unwrap();
+        store
+            .append("s1", &ChatMessage::tool_result("call_1", "file.txt"), 3)
+            .unwrap();
 
         let recent = store.recent("s1", 10).unwrap();
         assert_eq!(recent.len(), 3);
-        assert_eq!(recent[1].tool_calls.as_ref().unwrap()[0].function.name, "terminal");
+        assert_eq!(
+            recent[1].tool_calls.as_ref().unwrap()[0].function.name,
+            "terminal"
+        );
         assert_eq!(recent[2].tool_call_id.as_deref(), Some("call_1"));
     }
 
@@ -326,7 +399,9 @@ mod tests {
         let store = Store::open_in_memory().unwrap();
         store.create_session("s1", "demo", 1).unwrap();
         for i in 0..50 {
-            store.append("s1", &ChatMessage::user(format!("m{i}")), i).unwrap();
+            store
+                .append("s1", &ChatMessage::user(format!("m{i}")), i)
+                .unwrap();
         }
         assert_eq!(store.count("s1").unwrap(), 50);
         // seq < 21 leaves 20 older messages: the page never exceeds what exists.
@@ -352,10 +427,17 @@ mod tests {
         let store = Store::open_in_memory().unwrap();
         store.create_session("s1", "demo", 1).unwrap();
         for i in 0..10 {
-            store.append("s1", &ChatMessage::user(format!("m{i}")), i).unwrap();
+            store
+                .append("s1", &ChatMessage::user(format!("m{i}")), i)
+                .unwrap();
         }
         store
-            .replace_with_summary("s1", &ChatMessage::system("summary"), &[ChatMessage::user("tail")], 99)
+            .replace_with_summary(
+                "s1",
+                &ChatMessage::system("summary"),
+                &[ChatMessage::user("tail")],
+                99,
+            )
             .unwrap();
         let recent = store.recent("s1", 10).unwrap();
         assert_eq!(recent.len(), 2);
@@ -366,8 +448,13 @@ mod tests {
     fn memory_files_are_plain_text() {
         let dir = std::env::temp_dir().join(format!("axo-memory-{}", std::process::id()));
         let files = MemoryFiles::new(&dir);
-        files.write_memory("User prefers concise responses").unwrap();
-        assert_eq!(files.memory().unwrap().as_deref(), Some("User prefers concise responses"));
+        files
+            .write_memory("User prefers concise responses")
+            .unwrap();
+        assert_eq!(
+            files.memory().unwrap().as_deref(),
+            Some("User prefers concise responses")
+        );
         assert!(files.user().unwrap().is_none());
         std::fs::remove_dir_all(&dir).ok();
     }

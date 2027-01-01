@@ -3,10 +3,12 @@
 //! terminal attached.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use clap::{Parser, Subcommand};
 
 use axo_core::llm::{LlmClient, LlmConfig};
+use axo_core::tools::{LlmSubAgent, ToolExecutor};
 
 const BIN_NAME: &str = "axo";
 
@@ -33,6 +35,10 @@ struct Cli {
     /// Workspace the tools operate in (default: the current directory).
     #[arg(long, global = true, env = "AXO_WORKSPACE")]
     workspace: Option<PathBuf>,
+
+    /// Model context window in tokens, used by the input budget.
+    #[arg(long, global = true, env = "AXO_CONTEXT_WINDOW", default_value_t = axo_core::DEFAULT_CONTEXT_WINDOW)]
+    context_window: usize,
 
     #[command(subcommand)]
     command: Option<Command>,
@@ -65,6 +71,7 @@ struct Resolved {
     model: String,
     home: PathBuf,
     workspace: PathBuf,
+    context_window: usize,
 }
 
 fn resolve(cli: &Cli) -> Resolved {
@@ -87,20 +94,36 @@ fn resolve(cli: &Cli) -> Resolved {
         api_key: std::env::var("AXO_API_KEY")
             .ok()
             .or_else(|| std::env::var("OPENAI_API_KEY").ok()),
-        model: cli.model.clone().unwrap_or_else(|| "gpt-4.1-mini".to_string()),
+        model: cli
+            .model
+            .clone()
+            .unwrap_or_else(|| "gpt-4.1-mini".to_string()),
         home,
         workspace,
+        context_window: cli.context_window.max(1_000),
     }
 }
 
-fn client(resolved: &Resolved) -> anyhow::Result<LlmClient> {
+/// The tool executor every surface shares: files, shell, web, memory, skills,
+/// todos, sessions, cron, kanban, media and delegation.
+fn executor(resolved: &Resolved, client: &Arc<LlmClient>) -> ToolExecutor {
+    ToolExecutor::with_home(&resolved.workspace, &resolved.home)
+        .with_media(Arc::clone(client))
+        .with_runner(Arc::new(LlmSubAgent::new(
+            Arc::clone(client),
+            resolved.workspace.clone(),
+            resolved.home.clone(),
+        )))
+}
+
+fn client(resolved: &Resolved) -> anyhow::Result<Arc<LlmClient>> {
     let api_key = resolved
         .api_key
         .clone()
         .ok_or_else(|| anyhow::anyhow!("set AXO_API_KEY (or OPENAI_API_KEY) to talk to a model"))?;
     let mut config = LlmConfig::new(resolved.base_url.clone(), api_key, resolved.model.clone());
     config.max_tokens = Some(8192);
-    Ok(LlmClient::new(config)?)
+    Ok(Arc::new(LlmClient::new(config)?))
 }
 
 fn print_banner() {
@@ -139,7 +162,11 @@ async fn main() -> anyhow::Result<()> {
             println!("workspace  : {}", resolved.workspace.display());
             println!(
                 "api key    : {}",
-                if resolved.api_key.is_some() { "set" } else { "missing" }
+                if resolved.api_key.is_some() {
+                    "set"
+                } else {
+                    "missing"
+                }
             );
             println!(
                 "tools      : {} across {} toolsets (upstream {})",
@@ -147,18 +174,27 @@ async fn main() -> anyhow::Result<()> {
                 contract.toolsets.len(),
                 contract.upstream.commit.as_deref().unwrap_or("unknown"),
             );
+            let (functional, gated) = axo_core::coverage();
+            println!(
+                "functional : {functional}/{} tools ({} need a desktop session)",
+                contract.tool_count,
+                gated.len()
+            );
+            println!("context    : {} tokens", resolved.context_window);
             println!("prompts    : {}", contract.prompts.len());
             Ok(())
         }
         Command::Run { prompt } => {
+            let client = client(&resolved)?;
             let options = axo_tui::TuiOptions {
                 model: resolved.model.clone(),
                 workspace: resolved.workspace.clone(),
                 home: resolved.home.clone(),
                 session_id: "cli".to_string(),
                 enabled_tools: Vec::new(),
+                context_window: resolved.context_window,
             };
-            run_once(client(&resolved)?, options, prompt).await
+            run_once(client, options, prompt).await
         }
         Command::Serve { bind } => {
             let options = axo_web::ServeOptions {
@@ -168,24 +204,28 @@ async fn main() -> anyhow::Result<()> {
                 home: resolved.home.clone(),
                 workspace: resolved.workspace.clone(),
                 enabled_tools: Vec::new(),
+                context_window: resolved.context_window,
             };
-            axo_web::serve(options, client(&resolved)?).await
+            axo_web::serve(options, (*client(&resolved)?).clone()).await
         }
         Command::Tui => {
+            let client = client(&resolved)?;
             let options = axo_tui::TuiOptions {
                 model: resolved.model.clone(),
                 workspace: resolved.workspace.clone(),
                 home: resolved.home.clone(),
                 session_id: "tui".to_string(),
                 enabled_tools: Vec::new(),
+                context_window: resolved.context_window,
             };
-            axo_tui::run(client(&resolved)?, options, resolved.model).await
+            let executor = executor(&resolved, &client);
+            axo_tui::run((*client).clone(), executor, options, resolved.model).await
         }
     }
 }
 
 async fn run_once(
-    backend: LlmClient,
+    client: Arc<LlmClient>,
     options: axo_tui::TuiOptions,
     prompt: String,
 ) -> anyhow::Result<()> {
@@ -205,13 +245,24 @@ async fn run_once(
 
     std::fs::create_dir_all(&options.home)?;
     let store = Store::open(options.home.join("sessions.db"))?;
+    let executor = ToolExecutor::with_home(&options.workspace, &options.home)
+        .with_media(Arc::clone(&client))
+        .with_runner(Arc::new(LlmSubAgent::new(
+            Arc::clone(&client),
+            options.workspace.clone(),
+            options.home.clone(),
+        )));
     let mut agent = Agent::new(
-        backend,
-        ToolExecutor::new(&options.workspace),
+        (*client).clone(),
+        executor,
         store,
         MemoryFiles::new(&options.home),
         options.session_id.clone(),
-        AgentConfig { enabled_tools: options.enabled_tools.clone(), ..AgentConfig::default() },
+        AgentConfig {
+            enabled_tools: options.enabled_tools.clone(),
+            context_window: options.context_window,
+            ..AgentConfig::default()
+        },
     );
     agent.hydrate()?;
     match agent.run_turn(&prompt, &mut Printer).await {

@@ -37,7 +37,11 @@ pub struct LlmConfig {
 }
 
 impl LlmConfig {
-    pub fn new(base_url: impl Into<String>, api_key: impl Into<String>, model: impl Into<String>) -> Self {
+    pub fn new(
+        base_url: impl Into<String>,
+        api_key: impl Into<String>,
+        model: impl Into<String>,
+    ) -> Self {
         Self {
             base_url: base_url.into(),
             api_key: api_key.into(),
@@ -59,6 +63,7 @@ impl LlmConfig {
     }
 }
 
+#[derive(Clone)]
 pub struct LlmClient {
     http: reqwest::Client,
     config: LlmConfig,
@@ -105,7 +110,11 @@ impl LlmClient {
 
     /// Opens the SSE stream. The returned stream owns the response body, so
     /// dropping it cancels the request and frees the connection.
-    pub async fn stream_chat(&self, messages: &[ChatMessage], tools: &[Value]) -> Result<DeltaStream, LlmError> {
+    pub async fn stream_chat(
+        &self,
+        messages: &[ChatMessage],
+        tools: &[Value],
+    ) -> Result<DeltaStream, LlmError> {
         let body = self.request_body(messages, tools);
         let response = self
             .http
@@ -119,11 +128,18 @@ impl LlmClient {
         let status = response.status();
         if !status.is_success() {
             let body = response.text().await.unwrap_or_default();
-            return Err(LlmError::Status { status: status.as_u16(), body });
+            return Err(LlmError::Status {
+                status: status.as_u16(),
+                body,
+            });
         }
 
         let bytes = response.bytes_stream();
-        let state = SseState { bytes: Box::pin(bytes), buffer: String::new(), done: false };
+        let state = SseState {
+            bytes: Box::pin(bytes),
+            buffer: String::new(),
+            done: false,
+        };
 
         type Batch = Vec<Result<StreamDelta, LlmError>>;
         let batches = futures::stream::unfold(state, |mut state| async move {
@@ -278,7 +294,11 @@ mod tests {
     #[test]
     fn ignore_keepalives_and_usage_chunks() {
         assert!(parse_frame(": ping").unwrap().is_none());
-        assert!(parse_frame("data: {\"choices\":[],\"usage\":{\"total_tokens\":3}}").unwrap().is_none());
+        assert!(
+            parse_frame("data: {\"choices\":[],\"usage\":{\"total_tokens\":3}}")
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]
@@ -289,7 +309,8 @@ mod tests {
 
     #[test]
     fn body_carries_schemas_untouched() {
-        let client = LlmClient::new(LlmConfig::new("https://api.example.com/v1", "k", "m")).unwrap();
+        let client =
+            LlmClient::new(LlmConfig::new("https://api.example.com/v1", "k", "m")).unwrap();
         let tools = crate::contract::tools_payload(&["terminal"]);
         let body = client.request_body(&[ChatMessage::user("hi")], &tools);
         assert_eq!(body["stream"], json!(true));
@@ -301,8 +322,14 @@ mod tests {
     #[test]
     fn url_normalisation() {
         let cfg = LlmConfig::new("https://api.example.com/v1/", "k", "m");
-        assert_eq!(cfg.chat_completions_url(), "https://api.example.com/v1/chat/completions");
+        assert_eq!(
+            cfg.chat_completions_url(),
+            "https://api.example.com/v1/chat/completions"
+        );
         let cfg = LlmConfig::new("https://api.example.com/v1/chat/completions", "k", "m");
-        assert_eq!(cfg.chat_completions_url(), "https://api.example.com/v1/chat/completions");
+        assert_eq!(
+            cfg.chat_completions_url(),
+            "https://api.example.com/v1/chat/completions"
+        );
     }
 }

@@ -62,7 +62,11 @@ dimuat semua.
 
 - Uji: `memory.rs` → `window_is_bounded`, `history_loads_lazily_in_pages`,
   `compaction_keeps_summary_and_tail`
-- Uji: `agent.rs` → `compaction_summary_is_deterministic`
+- Uji: `compaction.rs` → `transcript_tags_every_role_and_tool_call`,
+  `summariser_request_carries_the_previous_note`, `summary_round_trips_through_the_header`,
+  `split_keeps_the_tail`, `deterministic_summary_never_drops_a_role`
+- Uji: `agent.rs` → `compaction_summary_is_deterministic`,
+  `a_tight_window_compacts_and_keeps_a_handoff_note`
 
 ## 6. Tidak boleh ada kebocoran memori di jalur async
 
@@ -93,7 +97,7 @@ loop berlanjut sampai model menjawab tanpa tool call atau budget iterasi habis.
 Argumen JSON rusak, tool tak dikenal, timeout, dan exit code non-nol dikembalikan
 sebagai konten `ERROR:` agar model dapat memperbaiki sendiri.
 
-- Uji: `tools.rs` → `unknown_and_broken_calls_are_reported_to_the_model`,
+- Uji: `tools/mod.rs` → `unknown_and_broken_calls_are_reported_to_the_model`,
   `terminal_enforces_its_timeout`, `results_are_truncated_at_the_contract_budget`
 
 ## 9. Budget hasil tool dipatuhi
@@ -102,7 +106,7 @@ Hasil tool dipotong pada `max_result_size_chars` milik tool itu (30.000 default)
 dengan penanda `…[truncated at N chars]`, supaya konteks tidak diledakkan satu
 perintah.
 
-- Uji: `tools.rs` → `results_are_truncated_at_the_contract_budget`
+- Uji: `tools/mod.rs` → `results_are_truncated_at_the_contract_budget`
 
 ## 10. Branding hanya dipermukaan
 
@@ -113,3 +117,41 @@ status, nama tampilan asisten. Yang tidak boleh: apa pun di butir 1–3.
   `embedded_assets_are_present`
 - Uji: `crates/axo-tui/src/banner.rs` → `palette_is_axo_pink_and_cream`,
   `plush_has_ears_eyes_blush_and_a_smile`, `plush_is_left_right_symmetric`
+
+## 11. Setiap tool kontrak punya pemilik
+
+Dispatch di `tools/mod.rs` harus eksplisit untuk seluruh 60 nama. Tool yang butuh
+sesi desktop Hermes (`tools/desktop.rs`) wajib menolak dengan alasan spesifik dan
+saran pemakaian alternatif — bukan mengembalikan hasil palsu, bukan pula
+"unknown tool".
+
+- Uji: `tools/mod.rs` → `every_contract_tool_is_dispatched`,
+  `coverage_reports_desktop_only_tools`
+- Uji: `tools/desktop.rs` → `every_desktop_only_name_is_a_real_contract_tool`,
+  `clarify_keeps_the_loop_moving`, `a_desktop_tool_names_what_is_missing`
+- Uji: `axo-web/src/lib.rs` → `tools_endpoint_marks_desktop_tools_unavailable`,
+  `status_reports_tool_coverage`
+
+## 12. Budget token tidak boleh memutus pasangan tool
+
+`tokens::Budget::trim` membuang pesan tertua, tetapi tidak pernah memisahkan
+`assistant.tool_calls` dari `tool` hasilnya, tidak membiarkan `tool` yatim di awal,
+dan tidak mengakhiri transkrip dengan panggilan yang belum dijawab. Pemangkasan
+selalu diikuti kompresi.
+
+- Uji: `tokens.rs` → `small_window_keeps_the_newest_messages`,
+  `an_orphan_tool_result_is_dropped_with_its_call`,
+  `a_trailing_pending_tool_call_is_dropped`
+- Uji: `agent.rs` → `a_tight_window_compacts_and_keeps_a_handoff_note`
+
+## 13. Maskot bereaksi pada fase yang sama di TUI dan Web
+
+Fase presence (`Idle`, `Thinking`, `Working`, `Waiting`, `Error`) berasal dari
+`presence::Phase`; TUI menggambar `banner::grid_for(phase, frame)` dan Web menulis
+`data-phase` pada `.axo-frame`. Menambah fase berarti memperbarui keduanya plus
+gaya CSS-nya.
+
+- Uji: `axo-tui` → `every_phase_has_its_own_face`,
+  `idle_blinks_and_working_sweats`, `animation_keeps_the_plush_inside_its_grid`,
+  `the_spinner_cycles`
+- Uji: `axo-web` → `every_presence_phase_has_a_style`

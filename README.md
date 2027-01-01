@@ -41,22 +41,48 @@ export AXO_API_KEY=...           # atau OPENAI_API_KEY
 
 Variabel lingkungan: `AXO_API_KEY`, `AXO_BASE_URL` (default
 `https://api.openai.com/v1`), `AXO_MODEL` (default `gpt-4.1-mini`), `AXO_HOME`
-(default `~/.axo`, berisi `MEMORY.md`, `USER.md`, `sessions.db`),
-`AXO_WORKSPACE` (default direktori kerja), `AXO_BIND`.
+(default `~/.axo`, berisi `MEMORY.md`, `USER.md`, `sessions.db`, `kanban.db`,
+`todos.json`, `cron.json`, `skills/`), `AXO_WORKSPACE` (default direktori kerja),
+`AXO_BIND`, `AXO_CONTEXT_WINDOW` (default 128000, dipakai budget token).
+
+Opsional, mengaktifkan tool yang butuh layanan luar:
+
+| Variabel | Membuka |
+|---|---|
+| `AXO_SEARCH_ENDPOINT` + `AXO_SEARCH_API_KEY` | `web_search` lewat API pencarian (tanpa ini: DuckDuckGo HTML) |
+| `AXO_IMAGE_MODEL` | `image_generate` (default `gpt-image-1`) |
+| `AXO_TTS_MODEL` | `text_to_speech` (default `gpt-4o-mini-tts`) |
+| `DISCORD_BOT_TOKEN` | `discord` / `discord_admin` (REST, tanpa gateway) |
+
+## Endpoint Web
+
+`axo serve` menyajikan halaman chat dan API-nya dari satu binary:
+
+| Endpoint | Isi |
+|---|---|
+| `GET /` | halaman chat (aset embedded via rust-embed) |
+| `POST /api/chat` | satu turn, SSE: `phase`, `text`, `reasoning`, `tool`, `compacted`, `usage`, `error` |
+| `GET /api/status` | model, sesi, 60 tool, tool berfungsi, uptime |
+| `GET /api/tools` | daftar tool + ketersediaan |
+| `GET/PUT /api/memory` | `MEMORY.md` / `USER.md` |
+| `GET /api/skills`, `GET /api/todos` | indeks skill, rencana kerja |
+| `GET /api/sessions`, `GET /api/sessions/{id}` | daftar & isi percakapan |
+| `GET /healthz` | liveness |
 
 ## Isi repo
 
 | Path | Isi |
 |---|---|
-| `crates/axo-core` | loop agen, klien SSE, eksekutor tool, SQLite memori, prompt 3 tier |
-| `crates/axo-tui` | TUI ratatui + banner Axo half-block |
+| `crates/axo-core` | loop agen, klien SSE, eksekutor tool, SQLite memori, prompt 3 tier, budget token, kompresi |
+| `crates/axo-core/src/tools/` | 13 modul tool: fs, shell, web, memory, skills, todo, session, cron, kanban, media, messaging, delegate, desktop |
+| `crates/axo-tui` | TUI ratatui + banner Axo half-block beranimasi 5 fase |
 | `crates/axo-web` | server axum + rust-embed, chat SSE, aset web embedded |
 | `crates/axo` | binary `axo` |
 | `spec/hermes-contract.json` | 60 skema tool + 10 konstanta prompt (dibekukan) |
 | `assets/axo-mascot/` | paket maskot asli (50 berkas) + `PROVENANCE.md` |
 | `assets/web/` | UI web: `index.html`, `app.css`, `app.js`, `companion-avatar.css` |
 | `upstream/hermes-agent/` | salinan referensi MIT untuk audit |
-| `docs/` | `AUDIT-TAHAP1.md`, `INVARIANTS.md`, `ARCHITECTURE.md` |
+| `docs/` | `AUDIT-FINAL.md`, `AUDIT-TAHAP1.md`, `INVARIANTS.md`, `ARCHITECTURE.md` |
 
 ## Aturan yang mengikat
 
@@ -68,8 +94,17 @@ di permukaan.
 
 ## Status
 
-Tahap 1 selesai: struktur, aset maskot, audit arsitektur, kontrak tool beku,
-52 uji lulus. Rencana Tahap 2–4 ada di `docs/ARCHITECTURE.md`.
+Selesai dan siap pakai. Angka terukur ada di `docs/AUDIT-FINAL.md`:
+
+- **60/60 tool** dari kontrak ter-dispatch; **40 berfungsi penuh**, 20 tool khusus
+  sesi desktop menolak dengan alasan spesifik (tidak pernah hasil palsu).
+- Kompresi konteks: ringkasan ditulis model, fallback deterministik, disimpan ke
+  SQLite; budget token memangkas per request tanpa memutus pasangan
+  `tool_calls`/`tool`.
+- TUI: maskot Axo beranimasi per fase (Idle, Thinking, Working, Waiting, Error).
+- Web: 10 endpoint, fase presence real-time lewat SSE.
+- **117 uji lulus**, binary release 6,8 MB, RSS puncak **14,3 MB** pada 200 turn
+  berturut-turut dengan kompresi aktif.
 
 ## Lisensi dan atribusi
 

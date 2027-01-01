@@ -60,6 +60,62 @@ body {
   box-shadow: inset 0 0 0 1px #f3dfe6;
 }
 
+/* Presence phases: the same five Axo states the terminal banner animates.
+   The frame carries `data-phase` and the shoulders react, so the mascot on the
+   page and the mascot in the TUI always agree. */
+.axo-frame {
+  transition: box-shadow 0.3s ease, background 0.3s ease;
+}
+
+.axo-frame[data-phase="idle"] {
+  box-shadow: inset 0 0 0 1px #f3dfe6;
+}
+
+.axo-frame[data-phase="thinking"] {
+  box-shadow: inset 0 0 0 1px #f3dfe6, 0 0 0 3px #ffb6c155;
+  animation: axo-breathe 2.4s ease-in-out infinite;
+}
+
+.axo-frame[data-phase="working"] {
+  box-shadow: inset 0 0 0 1px #f3dfe6, 0 0 0 3px #ffb6c199;
+  animation: axo-type 0.9s steps(2, end) infinite;
+}
+
+.axo-frame[data-phase="waiting"] {
+  box-shadow: inset 0 0 0 1px #f3dfe6, 0 0 0 3px #f0b42955;
+}
+
+.axo-frame[data-phase="error"] {
+  box-shadow: inset 0 0 0 1px #f3dfe6, 0 0 0 3px #b3261e55;
+  animation: axo-shake 0.4s ease-in-out 2;
+}
+
+@keyframes axo-breathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.04); }
+}
+
+@keyframes axo-type {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.06); }
+}
+
+@keyframes axo-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-1px); }
+  75% { transform: translateX(1px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .axo-frame,
+  .axo-frame[data-phase="thinking"],
+  .axo-frame[data-phase="working"],
+  .axo-frame[data-phase="error"] {
+    animation: none;
+    transition: none;
+  }
+}
+
 /* The companion is drawn at 68px; centre and scale the whole unit into the
    frame so the CSS face keeps its proportions. */
 .axo-frame .companion-avatar {

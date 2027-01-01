@@ -134,7 +134,16 @@ mod tests {
 
     #[test]
     fn core_toolsets_are_present() {
-        for name in ["terminal", "read_file", "write_file", "patch", "search_files", "web_search", "memory", "skills_list"] {
+        for name in [
+            "terminal",
+            "read_file",
+            "write_file",
+            "patch",
+            "search_files",
+            "web_search",
+            "memory",
+            "skills_list",
+        ] {
             assert!(tool(name).is_some(), "missing core tool {name}");
         }
     }

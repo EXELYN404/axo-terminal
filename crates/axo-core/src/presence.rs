@@ -42,9 +42,14 @@ impl Phase {
         match state {
             AgentState::Loading | AgentState::Init => Phase::Thinking,
             AgentState::Running | AgentState::UserConfirmed => Phase::Working,
-            AgentState::AwaitingUserConfirmation | AgentState::Paused | AgentState::UserRejected => Phase::Waiting,
+            AgentState::AwaitingUserConfirmation
+            | AgentState::Paused
+            | AgentState::UserRejected => Phase::Waiting,
             AgentState::Error | AgentState::RateLimited => Phase::Error,
-            AgentState::AwaitingUserInput | AgentState::Stopped | AgentState::Finished | AgentState::Rejected => Phase::Idle,
+            AgentState::AwaitingUserInput
+            | AgentState::Stopped
+            | AgentState::Finished
+            | AgentState::Rejected => Phase::Idle,
         }
     }
 
@@ -85,9 +90,18 @@ mod tests {
     fn phase_table_matches_axo() {
         assert_eq!(Phase::from_agent_state(AgentState::Init), Phase::Thinking);
         assert_eq!(Phase::from_agent_state(AgentState::Running), Phase::Working);
-        assert_eq!(Phase::from_agent_state(AgentState::AwaitingUserInput), Phase::Idle);
-        assert_eq!(Phase::from_agent_state(AgentState::AwaitingUserConfirmation), Phase::Waiting);
-        assert_eq!(Phase::from_agent_state(AgentState::RateLimited), Phase::Error);
+        assert_eq!(
+            Phase::from_agent_state(AgentState::AwaitingUserInput),
+            Phase::Idle
+        );
+        assert_eq!(
+            Phase::from_agent_state(AgentState::AwaitingUserConfirmation),
+            Phase::Waiting
+        );
+        assert_eq!(
+            Phase::from_agent_state(AgentState::RateLimited),
+            Phase::Error
+        );
         assert_eq!(Phase::from_agent_state(AgentState::Finished), Phase::Idle);
     }
 

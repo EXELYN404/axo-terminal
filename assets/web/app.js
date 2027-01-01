@@ -4,6 +4,7 @@
 // companion wears headphones (`.working`) while the agent runs tools.
 
 const axo = document.getElementById("axo");
+const frame = document.querySelector(".axo-frame");
 const phaseEl = document.getElementById("phase");
 const transcript = document.getElementById("transcript");
 const form = document.getElementById("composer");
@@ -12,9 +13,19 @@ const send = document.getElementById("send");
 
 let busy = false;
 
+const PHASE_LABELS = {
+  idle: "idle",
+  thinking: "Thinking…",
+  working: "Working on it…",
+  waiting: "Waiting for you…",
+  error: "Something went wrong",
+};
+
 function setPhase(phase) {
-  phaseEl.textContent = phase;
+  phaseEl.textContent = PHASE_LABELS[phase] ?? phase;
   phaseEl.dataset.phase = phase;
+  // The frame drives the CSS animation, the avatar drives the headphones.
+  frame.dataset.phase = phase;
   axo.classList.toggle("working", phase === "working");
   axo.classList.toggle("alive", phase !== "idle");
 }
@@ -94,6 +105,21 @@ async function streamTurn(message) {
       } else if (event === "error") {
         note(data, "tool error");
         setPhase("error");
+      } else if (event === "reasoning") {
+        // Reasoning stays out of the transcript on purpose; the phase covers it.
+        setPhase("thinking");
+      } else if (event === "compacted") {
+        note("konteks diringkas menjadi catatan serah-terima", "tool");
+      } else if (event === "usage") {
+        try {
+          const usage = JSON.parse(data);
+          note(
+            `${usage.iterations} iterasi · ${usage.tool_calls} tool · ~${usage.input_tokens} token input${usage.compacted ? " · diringkas" : ""}`,
+            "tool",
+          );
+        } catch {
+          /* older server without usage */
+        }
       }
     }
   }
@@ -138,7 +164,10 @@ fetch("/api/status")
   .then((response) => response.json())
   .then((status) => {
     document.title = `AXO AGENT · ${status.model}`;
+    phaseEl.title = `${status.functional_tools}/${status.tools} tool siap · ${status.toolsets} toolset`;
   })
   .catch(() => {});
+
+setPhase("idle");
 
 input.focus();

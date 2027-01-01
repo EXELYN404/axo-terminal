@@ -13,12 +13,14 @@ use std::pin::Pin;
 use futures::StreamExt;
 use serde_json::Value;
 
+use crate::compaction;
 use crate::contract;
 use crate::llm::{DeltaStream, LlmClient, LlmError};
-use crate::memory::{MessageWindow, MemoryFiles, Store};
+use crate::memory::{MemoryFiles, MessageWindow, Store};
 use crate::message::{ChatMessage, StreamDelta, ToolCallBuilder};
 use crate::presence::Phase;
 use crate::prompt::{self, PromptInputs};
+use crate::tokens::Budget;
 use crate::tools::{ToolExecutor, ToolResult};
 
 #[derive(Debug, thiserror::Error)]
@@ -39,6 +41,16 @@ pub trait ChatBackend: Send + Sync {
         messages: &'a [ChatMessage],
         tools: &'a [Value],
     ) -> Pin<Box<dyn Future<Output = Result<DeltaStream, LlmError>> + Send + 'a>>;
+}
+
+impl ChatBackend for std::sync::Arc<LlmClient> {
+    fn stream_chat<'a>(
+        &'a self,
+        messages: &'a [ChatMessage],
+        tools: &'a [Value],
+    ) -> Pin<Box<dyn Future<Output = Result<DeltaStream, LlmError>> + Send + 'a>> {
+        Box::pin(LlmClient::stream_chat(self, messages, tools))
+    }
 }
 
 impl ChatBackend for LlmClient {
@@ -71,11 +83,19 @@ pub struct AgentConfig {
     /// Tools advertised in this session; empty means every contract tool.
     pub enabled_tools: Vec<String>,
     pub system_suffix: Option<String>,
+    /// Context window of the model, in tokens. Used by the input budget.
+    pub context_window: usize,
 }
 
 impl Default for AgentConfig {
     fn default() -> Self {
-        Self { max_iterations: 40, compact_after_evicted: 24, enabled_tools: Vec::new(), system_suffix: None }
+        Self {
+            max_iterations: 40,
+            compact_after_evicted: 24,
+            enabled_tools: Vec::new(),
+            system_suffix: None,
+            context_window: crate::tokens::DEFAULT_CONTEXT_WINDOW,
+        }
     }
 }
 
@@ -85,6 +105,12 @@ pub struct TurnOutcome {
     pub iterations: usize,
     pub tool_calls: usize,
     pub compacted: bool,
+    /// Messages left on disk by the input budget during this turn.
+    pub messages_over_budget: usize,
+    /// The handoff note written by the last compaction, if any.
+    pub compaction_summary: Option<String>,
+    /// Estimated input tokens of the last request.
+    pub input_tokens: usize,
 }
 
 pub struct Agent<B: ChatBackend> {
@@ -97,6 +123,11 @@ pub struct Agent<B: ChatBackend> {
     config: AgentConfig,
     system_prompt: String,
     tools_payload: Vec<Value>,
+    budget: Budget,
+    /// The last handoff note, so the next compaction merges instead of repeating.
+    previous_summary: Option<String>,
+    /// Messages the input budget left behind on the last request.
+    over_budget: usize,
 }
 
 impl<B: ChatBackend> Agent<B> {
@@ -124,6 +155,7 @@ impl<B: ChatBackend> Agent<B> {
             system_prompt.push_str(suffix);
         }
         let tools_payload = contract::tools_payload(&enabled);
+        let budget = Budget::new(config.context_window, crate::tokens::RESERVE_OUTPUT_TOKENS);
         Self {
             backend,
             executor,
@@ -134,6 +166,9 @@ impl<B: ChatBackend> Agent<B> {
             config,
             system_prompt,
             tools_payload,
+            budget,
+            previous_summary: None,
+            over_budget: 0,
         }
     }
 
@@ -147,22 +182,47 @@ impl<B: ChatBackend> Agent<B> {
 
     /// Loads the resident window from SQLite (newest page only).
     pub fn hydrate(&mut self) -> Result<(), AgentError> {
-        let recent = self.store.recent(&self.session_id, crate::memory::IN_MEMORY_BUFFER_MESSAGES)?;
+        let recent = self
+            .store
+            .recent(&self.session_id, crate::memory::IN_MEMORY_BUFFER_MESSAGES)?;
+        if let Some(summary) = recent.first().and_then(compaction::parse_summary) {
+            self.previous_summary = Some(summary);
+        }
         self.window = MessageWindow::default();
         self.window.extend(recent);
         Ok(())
     }
 
-    fn request_messages(&self) -> Vec<ChatMessage> {
-        let mut messages = Vec::with_capacity(self.window.len() + 1);
-        messages.push(ChatMessage::system(self.system_prompt.clone()));
-        messages.extend(self.window.messages().iter().cloned());
-        messages
+    /// The handoff note currently in force.
+    pub fn previous_summary(&self) -> Option<&str> {
+        self.previous_summary.as_deref()
     }
 
-    pub async fn run_turn<O: TurnObserver>(&mut self, input: &str, observer: &mut O) -> Result<TurnOutcome, AgentError> {
+    pub fn budget(&self) -> Budget {
+        self.budget
+    }
+
+    /// The request actually sent: system prompt plus whatever of the window
+    /// fits in the input budget. Older messages stay on disk and stay
+    /// searchable; they are never silently truncated mid-turn.
+    fn prepare_request(&mut self) -> (Vec<ChatMessage>, usize) {
+        let system = ChatMessage::system(self.system_prompt.clone());
+        let trimmed = self.budget.trim(&system, self.window.messages());
+        self.over_budget = trimmed.dropped;
+        let mut messages = Vec::with_capacity(trimmed.messages.len() + 1);
+        messages.push(system);
+        messages.extend(trimmed.messages);
+        (messages, trimmed.tokens)
+    }
+
+    pub async fn run_turn<O: TurnObserver>(
+        &mut self,
+        input: &str,
+        observer: &mut O,
+    ) -> Result<TurnOutcome, AgentError> {
         let now = unix_now();
-        self.store.create_session(&self.session_id, "axo session", now)?;
+        self.store
+            .create_session(&self.session_id, "axo session", now)?;
         let user_message = ChatMessage::user(input);
         self.store.append(&self.session_id, &user_message, now)?;
         self.window.push(user_message);
@@ -173,8 +233,13 @@ impl<B: ChatBackend> Agent<B> {
             outcome.iterations = iteration + 1;
             observer.phase(Phase::Thinking);
 
-            let messages = self.request_messages();
-            let mut stream = self.backend.stream_chat(&messages, &self.tools_payload).await?;
+            let (messages, input_tokens) = self.prepare_request();
+            outcome.input_tokens = input_tokens;
+            outcome.messages_over_budget = outcome.messages_over_budget.max(self.over_budget);
+            let mut stream = self
+                .backend
+                .stream_chat(&messages, &self.tools_payload)
+                .await?;
 
             let mut text = String::new();
             let mut builder = ToolCallBuilder::default();
@@ -188,7 +253,12 @@ impl<B: ChatBackend> Agent<B> {
                         observer.text(&chunk);
                     }
                     StreamDelta::Reasoning(chunk) => observer.reasoning(&chunk),
-                    StreamDelta::ToolCall { index, id, name, arguments } => {
+                    StreamDelta::ToolCall {
+                        index,
+                        id,
+                        name,
+                        arguments,
+                    } => {
                         observer.phase(Phase::Thinking);
                         builder.apply(index, id.as_deref(), name.as_deref(), arguments.as_deref());
                     }
@@ -202,18 +272,24 @@ impl<B: ChatBackend> Agent<B> {
             let calls = builder.finish();
             if calls.is_empty() {
                 let assistant = ChatMessage::assistant(text.clone());
-                self.store.append(&self.session_id, &assistant, unix_now())?;
+                self.store
+                    .append(&self.session_id, &assistant, unix_now())?;
                 self.window.push(assistant);
                 outcome.text = text;
                 observer.phase(Phase::Idle);
                 observer.finished(&outcome.text);
-                self.maybe_compact(&mut outcome)?;
+                self.maybe_compact(&mut outcome, observer).await?;
                 return Ok(outcome);
             }
 
-            let content = if text.is_empty() { None } else { Some(text.clone()) };
+            let content = if text.is_empty() {
+                None
+            } else {
+                Some(text.clone())
+            };
             let assistant = ChatMessage::assistant_tool_calls(content, calls.clone());
-            self.store.append(&self.session_id, &assistant, unix_now())?;
+            self.store
+                .append(&self.session_id, &assistant, unix_now())?;
             self.window.push(assistant);
             if !text.is_empty() {
                 outcome.text = text;
@@ -223,7 +299,10 @@ impl<B: ChatBackend> Agent<B> {
                 outcome.tool_calls += 1;
                 observer.tool_started(&call.function.name, &call.function.arguments);
                 observer.phase(Phase::Working);
-                let result = self.executor.execute(&call.function.name, &call.function.arguments).await;
+                let result = self
+                    .executor
+                    .execute(&call.function.name, &call.function.arguments)
+                    .await;
                 observer.tool_finished(&result);
                 let message = ChatMessage::tool_result(call.id.clone(), result.wire());
                 self.store.append(&self.session_id, &message, unix_now())?;
@@ -231,40 +310,78 @@ impl<B: ChatBackend> Agent<B> {
             }
 
             let _ = finished_reason;
+            self.maybe_compact(&mut outcome, observer).await?;
         }
 
         observer.phase(Phase::Error);
         Err(AgentError::BudgetExhausted(self.config.max_iterations))
     }
 
-    fn maybe_compact(&mut self, outcome: &mut TurnOutcome) -> Result<(), AgentError> {
-        if self.window.evicted() < self.config.compact_after_evicted {
+    /// Folds the older part of the window into a handoff note.
+    ///
+    /// Runs when the window has evicted enough messages, or when the input
+    /// budget had to leave messages behind. The model writes the note; if it
+    /// fails, a deterministic digest is stored instead so the transcript is
+    /// never left in a half-compacted state.
+    async fn maybe_compact<O: TurnObserver>(
+        &mut self,
+        outcome: &mut TurnOutcome,
+        observer: &mut O,
+    ) -> Result<(), AgentError> {
+        let pressure =
+            self.window.evicted() >= self.config.compact_after_evicted || self.over_budget > 0;
+        if !pressure {
             return Ok(());
         }
-        let keep = self.window.messages().len().min(crate::memory::HISTORY_PAGE);
-        let tail: Vec<ChatMessage> = self.window.messages()[self.window.len() - keep..].to_vec();
-        let summary = summarize(&tail);
-        self.store.replace_with_summary(&self.session_id, &summary, &tail, unix_now())?;
+        let Some((folded, tail)) =
+            compaction::split(self.window.messages(), compaction::COMPACT_KEEP_MESSAGES)
+        else {
+            return Ok(());
+        };
+        if folded.is_empty() {
+            return Ok(());
+        }
+
+        observer.phase(Phase::Thinking);
+        let request = compaction::summariser_messages(self.previous_summary.as_deref(), &folded);
+        let note = match self.backend.stream_chat(&request, &[]).await {
+            Ok(mut stream) => {
+                let mut text = String::new();
+                while let Some(item) = stream.next().await {
+                    match item {
+                        Ok(StreamDelta::Content(chunk)) => text.push_str(&chunk),
+                        Ok(_) => {}
+                        Err(err) => {
+                            tracing::warn!("summariser stream failed: {err}");
+                            break;
+                        }
+                    }
+                }
+                text
+            }
+            Err(err) => {
+                tracing::warn!("summariser call failed: {err}");
+                String::new()
+            }
+        };
+        let note = if note.trim().is_empty() {
+            compaction::deterministic_summary(&folded)
+        } else {
+            note
+        };
+
+        let summary = compaction::summary_message(&note);
+        self.store
+            .replace_with_summary(&self.session_id, &summary, &tail, unix_now())?;
         self.window = MessageWindow::default();
         self.window.extend(tail);
+        self.previous_summary = compaction::parse_summary(&summary);
         outcome.compacted = true;
+        outcome.compaction_summary = self.previous_summary.clone();
+        self.over_budget = 0;
+        observer.phase(Phase::Working);
         Ok(())
     }
-}
-
-/// The deterministic tail-summary Hermes keeps when a model-written summary is
-/// unavailable. Tahap 2 replaces this with the upstream summariser prompt.
-fn summarize(tail: &[ChatMessage]) -> ChatMessage {
-    let mut lines = vec!["# Earlier conversation (compacted)".to_string()];
-    for message in tail {
-        let text = message.content.as_deref().unwrap_or("").trim();
-        if text.is_empty() {
-            continue;
-        }
-        let snippet: String = text.chars().take(160).collect();
-        lines.push(format!("- {:?}: {}", message.role, snippet.replace('\n', " ")));
-    }
-    ChatMessage::system(lines.join("\n"))
 }
 
 fn unix_now() -> i64 {
@@ -289,7 +406,10 @@ mod tests {
 
     impl Scripted {
         fn new(rounds: Vec<Vec<StreamDelta>>) -> Self {
-            Self { rounds: Mutex::new(rounds.into_iter().rev().collect()), seen: Mutex::new(Vec::new()) }
+            Self {
+                rounds: Mutex::new(rounds.into_iter().rev().collect()),
+                seen: Mutex::new(Vec::new()),
+            }
         }
     }
 
@@ -405,7 +525,10 @@ mod tests {
             store,
             MemoryFiles::new(&dir),
             "s1",
-            AgentConfig { max_iterations: 2, ..Default::default() },
+            AgentConfig {
+                max_iterations: 2,
+                ..Default::default()
+            },
         );
         let mut rec = Recorder::default();
         let err = agent.run_turn("loop", &mut rec).await.unwrap_err();
@@ -426,16 +549,61 @@ mod tests {
 
     #[test]
     fn compaction_summary_is_deterministic() {
-        let msg = summarize(&[ChatMessage::user("a very long thought that goes on and on")]);
+        let digest = compaction::deterministic_summary(&[ChatMessage::user(
+            "a very long thought that goes on and on",
+        )]);
+        let msg = compaction::summary_message(&digest);
         let text = msg.content.unwrap();
-        assert!(text.starts_with("# Earlier conversation (compacted)"));
+        assert!(text.starts_with(compaction::SUMMARY_HEADER));
         assert!(text.contains("a very long thought"));
+    }
+
+    #[tokio::test]
+    async fn a_tight_window_compacts_and_keeps_a_handoff_note() {
+        let dir = std::env::temp_dir().join(format!("axo-agent-compact-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::open_in_memory().unwrap();
+        let mut agent = Agent::new(
+            Scripted::new(vec![vec![StreamDelta::Content("noted".into())]]),
+            ToolExecutor::new(&dir),
+            store,
+            MemoryFiles::new(&dir),
+            "s1",
+            AgentConfig {
+                context_window: 200,
+                ..Default::default()
+            },
+        );
+        // Fill the window so the budget has to leave history behind.
+        for i in 0..40 {
+            agent.window.push(ChatMessage::user(format!(
+                "message {i} with enough text to take space"
+            )));
+        }
+        let mut rec = Recorder::default();
+        let outcome = agent.run_turn("and now?", &mut rec).await.unwrap();
+        assert!(
+            outcome.messages_over_budget > 0,
+            "the budget should have left messages on disk"
+        );
+        assert!(outcome.compacted, "pressure must trigger compaction");
+        let note = outcome.compaction_summary.expect("a handoff note");
+        assert!(!note.trim().is_empty());
+        assert!(agent.window.len() <= compaction::COMPACT_KEEP_MESSAGES + 2);
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn tool_contract_names_are_the_wire_names() {
         assert!(contract::tool("write_file").is_some());
-        let call = ToolCall { id: "1".into(), kind: "function".into(), function: FunctionCall { name: "terminal".into(), arguments: "{}".into() } };
+        let call = ToolCall {
+            id: "1".into(),
+            kind: "function".into(),
+            function: FunctionCall {
+                name: "terminal".into(),
+                arguments: "{}".into(),
+            },
+        };
         assert_eq!(call.function.name, "terminal");
     }
 }

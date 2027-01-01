@@ -13,7 +13,9 @@ use axo_core::presence::Phase;
 use axo_core::tools::ToolExecutor;
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 use crossterm::execute;
-use crossterm::terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen};
+use crossterm::terminal::{
+    disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen,
+};
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Paragraph, Wrap};
 use tokio::sync::mpsc::{self, UnboundedSender};
@@ -48,7 +50,9 @@ impl TurnObserver for ChannelObserver {
     }
 
     fn tool_finished(&mut self, result: &axo_core::tools::ToolResult) {
-        let _ = self.tx.send(UiEvent::ToolFinished(result.name.clone(), result.ok));
+        let _ = self
+            .tx
+            .send(UiEvent::ToolFinished(result.name.clone(), result.ok));
     }
 }
 
@@ -68,6 +72,8 @@ struct Ui {
     tool_notes: Vec<String>,
     quit: bool,
     scroll_from_bottom: u16,
+    /// Animation frame, advanced by the event loop's tick.
+    frame: u64,
 }
 
 impl Ui {
@@ -82,13 +88,21 @@ impl Ui {
             tool_notes: Vec::new(),
             quit: false,
             scroll_from_bottom: 0,
+            frame: 0,
         }
+    }
+
+    /// One animation tick: the mascot redraws its face from the new frame.
+    fn tick(&mut self) {
+        self.frame = self.frame.wrapping_add(1);
     }
 
     fn apply(&mut self, event: UiEvent) {
         match event {
             UiEvent::Text(chunk) => match self.entries.last_mut() {
-                Some(Entry::Assistant(text)) if self.phase == Phase::Working => text.push_str(&chunk),
+                Some(Entry::Assistant(text)) if self.phase == Phase::Working => {
+                    text.push_str(&chunk)
+                }
                 _ => self.entries.push(Entry::Assistant(chunk)),
             },
             UiEvent::Phase(phase) => self.phase = phase,
@@ -98,7 +112,12 @@ impl Ui {
             UiEvent::ToolFinished(name, ok) => {
                 let mark = if ok { "✓" } else { "✗" };
                 self.tool_notes.push(format!("{mark} {name}"));
-                if let Some(Entry::Tool(line)) = self.entries.iter_mut().rev().find(|e| matches!(e, Entry::Tool(_))) {
+                if let Some(Entry::Tool(line)) = self
+                    .entries
+                    .iter_mut()
+                    .rev()
+                    .find(|e| matches!(e, Entry::Tool(_)))
+                {
                     line.push_str(if ok { "  ✓" } else { "  ✗" });
                 }
             }
@@ -150,13 +169,20 @@ impl Ui {
     }
 
     fn draw_header(&self, frame: &mut Frame<'_>, area: Rect, wide: bool) {
-        let block = Block::default().borders(Borders::BOTTOM).border_style(Style::default().fg(Color::DarkGray));
+        let block = Block::default()
+            .borders(Borders::BOTTOM)
+            .border_style(Style::default().fg(Color::DarkGray));
         let inner = block.inner(area);
         frame.render_widget(block, area);
 
         if wide {
-            let lines = banner::art();
+            let lines = banner::art_for(self.phase, self.frame, banner::color_mode());
             let mut text: Vec<Line<'static>> = Vec::with_capacity(lines.len());
+            let presence = if self.phase == Phase::Idle {
+                "idle · menunggu pesan".to_string()
+            } else {
+                self.phase.label().to_string()
+            };
             let title = vec![
                 Line::from(Span::styled(
                     "AXO AGENT",
@@ -166,6 +192,7 @@ impl Ui {
                     "terminal agent · Hermes intelligence",
                     Style::default().fg(Color::Gray),
                 )),
+                Line::from(Span::styled(presence, Style::default().fg(Color::DarkGray))),
             ];
             for (i, art_line) in lines.into_iter().enumerate() {
                 let mut spans = vec![Span::raw("  ")];
@@ -184,6 +211,10 @@ impl Ui {
                 "terminal agent · Hermes intelligence",
                 Style::default().fg(Color::Gray),
             )));
+            text.push(Line::from(Span::styled(
+                self.phase.label().to_string(),
+                Style::default().fg(Color::DarkGray),
+            )));
             frame.render_widget(Paragraph::new(text), inner);
         }
     }
@@ -196,8 +227,14 @@ impl Ui {
                     for (i, line) in text.lines().enumerate() {
                         if i == 0 {
                             lines.push(Line::from(vec![
-                                Span::styled("❯ ", Style::default().fg(Color::Rgb(0xFF, 0xB6, 0xC1)).bold()),
-                                Span::styled(line.to_string(), Style::default().fg(Color::White).bold()),
+                                Span::styled(
+                                    "❯ ",
+                                    Style::default().fg(Color::Rgb(0xFF, 0xB6, 0xC1)).bold(),
+                                ),
+                                Span::styled(
+                                    line.to_string(),
+                                    Style::default().fg(Color::White).bold(),
+                                ),
                             ]));
                         } else {
                             lines.push(Line::from(format!("  {line}")));
@@ -206,7 +243,10 @@ impl Ui {
                 }
                 Entry::Assistant(text) => {
                     if text.is_empty() {
-                        lines.push(Line::from(Span::styled("  …", Style::default().fg(Color::DarkGray))));
+                        lines.push(Line::from(Span::styled(
+                            "  …",
+                            Style::default().fg(Color::DarkGray),
+                        )));
                         continue;
                     }
                     for line in text.lines() {
@@ -232,25 +272,35 @@ impl Ui {
         let offset = max_scroll - self.scroll_from_bottom;
 
         frame.render_widget(
-            Paragraph::new(lines).wrap(Wrap { trim: false }).scroll((offset, 0)),
+            Paragraph::new(lines)
+                .wrap(Wrap { trim: false })
+                .scroll((offset, 0)),
             area,
         );
     }
 
     fn draw_composer(&self, frame: &mut Frame<'_>, area: Rect) {
         let focused = self.phase == Phase::Idle || self.phase == Phase::Error;
-        let border = if focused { Color::Rgb(0xFF, 0xB6, 0xC1) } else { Color::DarkGray };
+        let border = if focused {
+            Color::Rgb(0xFF, 0xB6, 0xC1)
+        } else {
+            Color::DarkGray
+        };
         let block = Block::default()
             .borders(Borders::ALL)
             .border_style(Style::default().fg(border))
             .title(Span::styled(" pesan ", Style::default().fg(Color::Gray)));
         let inner = block.inner(area);
         frame.render_widget(block, area);
-        let paragraph = Paragraph::new(self.input.as_str()).style(Style::default().fg(Color::White));
+        let paragraph =
+            Paragraph::new(self.input.as_str()).style(Style::default().fg(Color::White));
         frame.render_widget(paragraph, inner);
         if focused {
             let x = inner.x + self.input.chars().count() as u16;
-            frame.set_cursor_position(Position::new(x.min(inner.right().saturating_sub(1)), inner.y));
+            frame.set_cursor_position(Position::new(
+                x.min(inner.right().saturating_sub(1)),
+                inner.y,
+            ));
         }
     }
 
@@ -262,11 +312,29 @@ impl Ui {
             Phase::Waiting => Style::default().fg(Color::Yellow),
             Phase::Error => Style::default().fg(Color::Red),
         };
+        let glyph = if phase == Phase::Idle {
+            '·'
+        } else {
+            banner::spinner(self.frame)
+        };
         let mut spans = vec![
-            Span::styled("  ", Style::default()),
-            Span::styled(if phase == Phase::Idle { "idle" } else { phase.label() }, phase_style),
-            Span::styled(format!("  ·  {}", self.model), Style::default().fg(Color::DarkGray)),
-            Span::styled("  ·  ^C keluar  ·  esc batal", Style::default().fg(Color::DarkGray)),
+            Span::styled(format!("  {glyph} "), phase_style),
+            Span::styled(
+                if phase == Phase::Idle {
+                    "idle"
+                } else {
+                    phase.label()
+                },
+                phase_style,
+            ),
+            Span::styled(
+                format!("  ·  {}", self.model),
+                Style::default().fg(Color::DarkGray),
+            ),
+            Span::styled(
+                "  ·  ^C keluar  ·  esc batal",
+                Style::default().fg(Color::DarkGray),
+            ),
         ];
         if !self.tool_notes.is_empty() {
             spans.push(Span::styled(
@@ -284,27 +352,41 @@ pub struct TuiOptions {
     pub home: std::path::PathBuf,
     pub session_id: String,
     pub enabled_tools: Vec<String>,
+    pub context_window: usize,
 }
 
 /// Runs the TUI until the user quits. `make_client` supplies the streaming
 /// backend so a build without credentials can still show the banner.
 pub async fn run<B: ChatBackend + 'static>(
     backend: B,
+    executor: ToolExecutor,
     options: TuiOptions,
     model_label: String,
 ) -> anyhow::Result<()> {
     let store = Store::open(options.home.join("sessions.db"))?;
-    let executor = ToolExecutor::new(&options.workspace);
     let memory = MemoryFiles::new(&options.home);
-    let config = AgentConfig { enabled_tools: options.enabled_tools.clone(), ..AgentConfig::default() };
-    let mut agent = Agent::new(backend, executor, store, memory, options.session_id.clone(), config);
+    let config = AgentConfig {
+        enabled_tools: options.enabled_tools.clone(),
+        context_window: options.context_window,
+        ..AgentConfig::default()
+    };
+    let mut agent = Agent::new(
+        backend,
+        executor,
+        store,
+        memory,
+        options.session_id.clone(),
+        config,
+    );
     agent.hydrate()?;
 
     let (input_tx, mut input_rx) = mpsc::unbounded_channel::<String>();
     let (event_tx, mut event_rx) = mpsc::unbounded_channel::<UiEvent>();
     let agent_task = tokio::spawn(async move {
         while let Some(prompt) = input_rx.recv().await {
-            let mut observer = ChannelObserver { tx: event_tx.clone() };
+            let mut observer = ChannelObserver {
+                tx: event_tx.clone(),
+            };
             match agent.run_turn(&prompt, &mut observer).await {
                 Ok(outcome) => {
                     let _ = event_tx.send(UiEvent::TurnDone(outcome.text));
@@ -324,11 +406,17 @@ pub async fn run<B: ChatBackend + 'static>(
 
     let mut ui = Ui::new(model_label);
     let tick = Duration::from_millis(50);
+    let animation_tick = Duration::from_millis(250);
     let mut last_draw = Instant::now();
+    let mut last_animation = Instant::now();
 
     let result = loop {
         while let Ok(event) = event_rx.try_recv() {
             ui.apply(event);
+        }
+        if last_animation.elapsed() >= animation_tick {
+            ui.tick();
+            last_animation = Instant::now();
         }
         if last_draw.elapsed() >= tick {
             terminal.draw(|frame| ui.draw(frame))?;
@@ -347,11 +435,17 @@ pub async fn run<B: ChatBackend + 'static>(
                     (KeyCode::Backspace, _) => {
                         ui.input.pop();
                     }
-                    (KeyCode::Char(ch), modifiers) if modifiers.is_empty() || modifiers == KeyModifiers::SHIFT => {
+                    (KeyCode::Char(ch), modifiers)
+                        if modifiers.is_empty() || modifiers == KeyModifiers::SHIFT =>
+                    {
                         ui.input.push(ch);
                     }
-                    (KeyCode::PageUp, _) => ui.scroll_from_bottom = ui.scroll_from_bottom.saturating_add(5),
-                    (KeyCode::PageDown, _) => ui.scroll_from_bottom = ui.scroll_from_bottom.saturating_sub(5),
+                    (KeyCode::PageUp, _) => {
+                        ui.scroll_from_bottom = ui.scroll_from_bottom.saturating_add(5)
+                    }
+                    (KeyCode::PageDown, _) => {
+                        ui.scroll_from_bottom = ui.scroll_from_bottom.saturating_sub(5)
+                    }
                     _ => {}
                 }
             }
@@ -373,13 +467,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_mascot_frame_advances_with_the_tick() {
+        let mut ui = Ui::new("model".into());
+        assert_eq!(ui.frame, 0);
+        ui.tick();
+        ui.tick();
+        assert_eq!(ui.frame, 2);
+        ui.phase = Phase::Working;
+        let before = banner::grid_for(ui.phase, ui.frame);
+        ui.tick();
+        let after = banner::grid_for(ui.phase, ui.frame);
+        assert_ne!(before, after);
+    }
+
+    #[test]
     fn streamed_text_extends_the_current_answer() {
         let mut ui = Ui::new("model".into());
         ui.phase = Phase::Working;
         ui.entries.push(Entry::Assistant(String::new()));
         ui.apply(UiEvent::Text("Halo".into()));
         ui.apply(UiEvent::Text(", dunia".into()));
-        assert_eq!(ui.entries.last(), Some(&Entry::Assistant("Halo, dunia".into())));
+        assert_eq!(
+            ui.entries.last(),
+            Some(&Entry::Assistant("Halo, dunia".into()))
+        );
     }
 
     #[test]

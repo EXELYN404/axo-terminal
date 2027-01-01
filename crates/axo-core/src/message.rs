@@ -44,19 +44,39 @@ pub struct ChatMessage {
 
 impl ChatMessage {
     pub fn system(content: impl Into<String>) -> Self {
-        Self { role: Role::System, content: Some(content.into()), tool_calls: None, tool_call_id: None }
+        Self {
+            role: Role::System,
+            content: Some(content.into()),
+            tool_calls: None,
+            tool_call_id: None,
+        }
     }
 
     pub fn user(content: impl Into<String>) -> Self {
-        Self { role: Role::User, content: Some(content.into()), tool_calls: None, tool_call_id: None }
+        Self {
+            role: Role::User,
+            content: Some(content.into()),
+            tool_calls: None,
+            tool_call_id: None,
+        }
     }
 
     pub fn assistant(content: impl Into<String>) -> Self {
-        Self { role: Role::Assistant, content: Some(content.into()), tool_calls: None, tool_call_id: None }
+        Self {
+            role: Role::Assistant,
+            content: Some(content.into()),
+            tool_calls: None,
+            tool_call_id: None,
+        }
     }
 
     pub fn assistant_tool_calls(content: Option<String>, calls: Vec<ToolCall>) -> Self {
-        Self { role: Role::Assistant, content, tool_calls: Some(calls), tool_call_id: None }
+        Self {
+            role: Role::Assistant,
+            content,
+            tool_calls: Some(calls),
+            tool_call_id: None,
+        }
     }
 
     pub fn tool_result(tool_call_id: impl Into<String>, content: impl Into<String>) -> Self {
@@ -76,7 +96,12 @@ pub enum StreamDelta {
     Content(String),
     /// A tool call being assembled: `index` groups the fragments, `id` and
     /// `name` arrive once, `arguments` streams in pieces.
-    ToolCall { index: usize, id: Option<String>, name: Option<String>, arguments: Option<String> },
+    ToolCall {
+        index: usize,
+        id: Option<String>,
+        name: Option<String>,
+        arguments: Option<String>,
+    },
     /// Reasoning text some providers stream separately.
     Reasoning(String),
     /// `finish_reason` for the chunk that ends the choice.
@@ -90,7 +115,13 @@ pub struct ToolCallBuilder {
 }
 
 impl ToolCallBuilder {
-    pub fn apply(&mut self, index: usize, id: Option<&str>, name: Option<&str>, arguments: Option<&str>) {
+    pub fn apply(
+        &mut self,
+        index: usize,
+        id: Option<&str>,
+        name: Option<&str>,
+        arguments: Option<&str>,
+    ) {
         if self.slots.len() <= index {
             self.slots.resize(index + 1, Default::default());
         }
@@ -137,7 +168,10 @@ mod tests {
         let call = ToolCall {
             id: "call_1".into(),
             kind: "function".into(),
-            function: FunctionCall { name: "terminal".into(), arguments: r#"{"command":"ls"}"#.into() },
+            function: FunctionCall {
+                name: "terminal".into(),
+                arguments: r#"{"command":"ls"}"#.into(),
+            },
         };
         let msg = ChatMessage::assistant_tool_calls(Some(String::new()), vec![call]);
         let wire = serde_json::to_value(&msg).unwrap();

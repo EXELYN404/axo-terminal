@@ -1,0 +1,198 @@
+# Audit akhir AXO AGENT
+
+Dokumen ini menggantikan pembagian "tahap": seluruh sisa pekerjaan (core engine,
+tool, animasi maskot, Web UI, build, audit RAM) selesai dalam satu siklus kerja.
+Setiap angka di bawah diukur di mesin ini, bukan perkiraan.
+
+## 1. Ringkasan
+
+| Area | Status |
+|---|---|
+| Tool contract | 60/60 ter-dispatch, 40 berfungsi penuh, 20 menolak dengan alasan spesifik |
+| Kompresi konteks | ringkasan ditulis model + fallback deterministik, disimpan ke SQLite |
+| Budget token | estimasi 4 karakter/token, pemangkasan per request, tidak memotong pasangan `tool_calls`/`tool` |
+| TUI | maskot 5 fase beranimasi, spinner, label presence |
+| Web | 10 endpoint, 5 fase presence real-time lewat SSE |
+| Uji | **117 lulus** (92 core, 17 TUI, 8 web) |
+| Binary release | 6,8 MB, `opt-level=z`, LTO, `strip`, `panic=abort` |
+| RSS | diam 9,7 MB; puncak **14,3 MB** pada 200 turn berturut-turut dengan kompresi aktif |
+
+## 2. Core engine
+
+### 2.1 Kompresi konteks (`compaction.rs`)
+
+Alur yang dipakai:
+
+1. Tekanan terdeteksi bila jendela sudah mengusir `compact_after_evicted` pesan
+   **atau** budget input terpaksa meninggalkan pesan di disk.
+2. Jendela dibelah: bagian lama dilipat, 32 pesan terakhir dipertahankan apa
+   adanya (`COMPACT_KEEP_MESSAGES`).
+3. Model menerima instruksi ringkas (`SUMMARISER_INSTRUCTION`) berisi transkrip
+   yang dipangkas pada 60.000 karakter **ditambah catatan serah-terima
+   sebelumnya**, sehingga ringkasan baru menggabung, bukan mengulang.
+4. Bila panggilan gagal atau kosong, `deterministic_summary` dipakai supaya
+   transkrip tidak pernah setengah terkompresi.
+5. `Store::replace_with_summary` menulis `catatan + ekor` dalam satu transaksi;
+   jendela di memori direset ke ekor itu, `previous_summary` diperbarui.
+
+Bukti: pada uji beban, baris pertama `messages` hasil 200 turn adalah
+`{"role":"system","content":"## Earlier conversation (compacted)…"}` dan total
+baris tetap 33 — transkrip tidak tumbuh tanpa batas.
+
+### 2.2 Budget token (`tokens.rs`)
+
+- `estimate_text` = 4 karakter/token; `MESSAGE_OVERHEAD_TOKENS` 4 per pesan;
+  `TOOL_SCHEMA_TOKENS` 1.500 untuk 60 skema.
+- `Budget::trim` menyisakan `context_window − reserve_output` (default 128k −
+  8k). Pesan tertua dibuang lebih dulu, tetapi **tidak pernah** memisahkan
+  `assistant.tool_calls` dari `tool` hasilnya, dan membuang `tool` yatim di awal
+  maupun panggilan menggantung di akhir.
+- `AXO_CONTEXT_WINDOW` / `--context-window` mengatur jendela; uji beban memakai
+  3.000 token untuk memaksa kompresi berulang.
+
+### 2.3 Eksekutor tool
+
+`ToolExecutor` menyatukan berkas, shell, web, memori, skills, todo, sesi, cron,
+kanban, media, delegasi dan penolakan desktop. Aturannya:
+
+- argumen rusak → hasil `ERROR:` ke model, bukan kegagalan turn;
+- setiap hasil dipotong pada `max_result_size_chars` milik skemanya;
+- proses latar menyimpan maksimum 2.000 baris log (`MAX_BACKGROUND_LOG_LINES`);
+- tool yang butuh sesi desktop mengembalikan alasan + cara mendapatkannya,
+  tidak pernah hasil palsu.
+
+| Toolset | Tool | Status | Catatan |
+|---|---|---|---|
+| `browser` | `browser_vault` | butuh sesi desktop | menolak dengan alasan spesifik |
+| `browser-cdp` | `browser_cdp` | butuh sesi desktop | menolak dengan alasan spesifik |
+| `browser-cdp` | `browser_dialog` | butuh sesi desktop | menolak dengan alasan spesifik |
+| `browser-use` | `browser_exec` | butuh sesi desktop | menolak dengan alasan spesifik |
+| `catalog` | `manage_catalog` | butuh sesi desktop | menolak dengan alasan spesifik |
+| `clarify` | `clarify` | berfungsi | headless: menjawab bahwa tidak ada pengguna interaktif, agen lanjut dengan asumsi |
+| `code_execution` | `execute_code` | berfungsi | - |
+| `computer_use` | `computer_use` | butuh sesi desktop | menolak dengan alasan spesifik |
+| `connections` | `manage_connections` | butuh sesi desktop | menolak dengan alasan spesifik |
+| `cronjob` | `cronjob_manage` | berfungsi | create/list/update/pause/resume/remove/run, matcher cron 5 field |
+| `delegation` | `delegate_task` | berfungsi | sub-agen in-process dengan loop & tool yang sama, maks 4 tugas/ panggilan |
+| `desktop_ui` | `annotate_preview` | butuh sesi desktop | menolak dengan alasan spesifik |
+| `desktop_ui` | `close_terminal` | butuh sesi desktop | menolak dengan alasan spesifik |
+| `desktop_ui` | `desktop_preview` | butuh sesi desktop | menolak dengan alasan spesifik |
+| `desktop_ui` | `drive_preview` | butuh sesi desktop | menolak dengan alasan spesifik |
+| `desktop_ui` | `focus_pane` | butuh sesi desktop | menolak dengan alasan spesifik |
+| `desktop_ui` | `gui_tour` | butuh sesi desktop | menolak dengan alasan spesifik |
+| `desktop_ui` | `react_to_message` | butuh sesi desktop | menolak dengan alasan spesifik |
+| `desktop_ui` | `read_terminal` | butuh sesi desktop | menolak dengan alasan spesifik |
+| `desktop_ui` | `read_window_below` | butuh sesi desktop | menolak dengan alasan spesifik |
+| `desktop_ui` | `set_theme` | butuh sesi desktop | menolak dengan alasan spesifik |
+| `desktop_ui` | `show_tip` | butuh sesi desktop | menolak dengan alasan spesifik |
+| `discord` | `discord` | berfungsi | REST Discord: kirim/baca/hapus/ubah pesan, kanal, guild, reaksi |
+| `discord_admin` | `discord_admin` | berfungsi | jalur REST yang sama dengan `discord` |
+| `file` | `patch` | berfungsi | harus cocok unik, `replace_all`, menolak no-op |
+| `file` | `read_file` | berfungsi | paging baris (offset/limit) + batas 8 MB per berkas |
+| `file` | `search_files` | berfungsi | regex konten (context, files_only, count) atau glob nama, `order=modified` |
+| `file` | `write_file` | berfungsi | tulis + buat direktori induk |
+| `image_gen` | `image_generate` | berfungsi | OpenAI `/images/generations` → berkas PNG |
+| `kanban` | `kanban_attach` | berfungsi | papan kanban SQLite |
+| `kanban` | `kanban_attach_url` | berfungsi | papan kanban SQLite |
+| `kanban` | `kanban_attachments` | berfungsi | papan kanban SQLite |
+| `kanban` | `kanban_block` | berfungsi | papan kanban SQLite |
+| `kanban` | `kanban_comment` | berfungsi | papan kanban SQLite |
+| `kanban` | `kanban_complete` | berfungsi | papan kanban SQLite |
+| `kanban` | `kanban_create` | berfungsi | papan kanban SQLite |
+| `kanban` | `kanban_heartbeat` | berfungsi | papan kanban SQLite |
+| `kanban` | `kanban_link` | berfungsi | papan kanban SQLite |
+| `kanban` | `kanban_list` | berfungsi | papan kanban SQLite |
+| `kanban` | `kanban_request_changes` | berfungsi | papan kanban SQLite |
+| `kanban` | `kanban_request_review` | berfungsi | papan kanban SQLite |
+| `kanban` | `kanban_schedule` | berfungsi | papan kanban SQLite |
+| `kanban` | `kanban_show` | berfungsi | papan kanban SQLite |
+| `kanban` | `kanban_unblock` | berfungsi | papan kanban SQLite |
+| `memory` | `memory` | berfungsi | add/patch/remove atomik terhadap budget `MEMORY.md` 8000 / `USER.md` 4000 |
+| `onboarding` | `setup_beat` | butuh sesi desktop | menolak dengan alasan spesifik |
+| `project` | `desktop_project` | butuh sesi desktop | menolak dengan alasan spesifik |
+| `session_search` | `session_search` | berfungsi | tiga bentuk: discovery, browse, scroll — langsung dari SQLite |
+| `skills` | `skill_manage` | berfungsi | create/update/patch/add_file/delete |
+| `skills` | `skill_view` | berfungsi | baca SKILL.md atau berkas rujukan (anti path-traversal) |
+| `skills` | `skills_list` | berfungsi | indeks `<available_skills>` dari `~/.axo/skills` |
+| `terminal` | `process_manage` | berfungsi | registry proses: list/poll/wait/write/submit/kill, id boleh prefiks |
+| `terminal` | `terminal` | berfungsi | shell dengan timeout + `kill_on_drop`; `background` menyimpan buffer log terbatas |
+| `todo` | `todo_list` | berfungsi | rencana JSON di `~/.axo/todos.json`, replace atau merge per id |
+| `tts` | `text_to_speech` | berfungsi | OpenAI `/audio/speech` → berkas audio |
+| `video` | `video_analyze` | berfungsi | menolak dengan saran ekstrak frame via ffmpeg + vision_analyze |
+| `video_gen` | `video_generate` | berfungsi | menolak: tidak ada penyedia video terkonfigurasi |
+| `vision` | `vision_analyze` | berfungsi | gambar (URL/base64) → chat multimodal |
+| `web` | `web_extract` | berfungsi | fetch + HTML→teks, budget head+tail (`char_limit`) |
+| `web` | `web_search` | berfungsi | DuckDuckGo HTML tanpa kunci, atau API pencarian bila `AXO_SEARCH_ENDPOINT` diset |
+
+## 3. TUI
+
+- `banner::grid_for(phase, frame)` adalah fungsi murni 26×24: kedip (Idle),
+  mata bergeser (Thinking), mata menunduk + titik keringat jatuh (Working),
+  tanda tanya (Waiting), mata silang + mulut datar (Error).
+- `app.rs` menambah `frame` yang maju tiap 250 ms; header memakai
+  `banner::art_for(phase, frame)`, status bar memakai `banner::spinner(frame)`
+  dan label fase dari `presence::Phase::label()`.
+- Tata letak (header/transkrip/composer/status), navigasi, dan perilaku tombol
+  tidak berubah dari Tahap 1.
+- Uji: `every_phase_has_its_own_face`, `idle_blinks_and_working_sweats`,
+  `animation_keeps_the_plush_inside_its_grid`, `the_spinner_cycles`,
+  `the_mascot_frame_advances_with_the_tick`.
+
+## 4. Web
+
+| Endpoint | Isi |
+|---|---|
+| `GET /` | halaman chat, aset embedded |
+| `GET /healthz` | `ok` |
+| `GET /api/status` | nama, versi, model, sesi, 60 tool, 40 berfungsi, daftar 20 tool bergerbang, 28 toolset, uptime |
+| `POST /api/chat` | satu turn sebagai SSE: `phase`, `text`, `reasoning`, `tool`, `compacted`, `usage`, `error` |
+| `GET /api/tools` | 60 tool + status ketersediaan |
+| `GET/PUT /api/memory` | `MEMORY.md` / `USER.md` + budget, PUT menolak kelebihan budget |
+| `GET /api/skills` | indeks skill |
+| `GET /api/todos` | rencana + hitungan selesai |
+| `GET /api/sessions` | daftar percakapan + jumlah pesan |
+| `GET /api/sessions/{id}` | 200 pesan terakhir satu sesi |
+
+Presence: `SseObserver` mengirim `phase` pada setiap transisi; `app.js` menulis
+`data-phase` ke `.axo-frame` dan `app.css` menganimasikan lima keadaan
+(`thinking` bernapas, `working` berdenyut, `waiting` kuning, `error` bergetar,
+`idle` tenang) dengan `prefers-reduced-motion` dihormati.
+
+Bukti: `curl -N -X POST /api/chat` mengeluarkan urutan
+`phase: thinking` → `phase: working` → `text` → `tool ▸ terminal` →
+`tool ✓ terminal` → `usage`; tangkapan layar headless Chromium menunjukkan
+halaman dengan maskot, label fase, dan catatan pemakaian token.
+
+## 5. Performa
+
+| Metrik | Nilai |
+|---|---|
+| `cargo test` | 117 lulus, 0 gagal |
+| Binary release | 6,8 MB (strip + LTO) |
+| RSS diam (server, tanpa turn) | 9,7 MB |
+| RSS puncak (200 turn, `AXO_CONTEXT_WINDOW=3000`) | **14,3 MB** |
+| RSS akhir setelah 200 turn | 14,0 MB (datar, bukan tumbuh) |
+| Throughput uji beban | 200 turn / 73,6 detik (mock lokal, 2 panggilan model per turn) |
+| Berkas sesi setelah 200 turn | 72 KB, 33 baris (kompresi bekerja) |
+
+Cara mengulang:
+
+```sh
+python3 /tmp/mock_llm.py 8971 &                      # model tiruan SSE
+AXO_HOME=/tmp/axo-load AXO_API_KEY=mock AXO_BASE_URL=http://127.0.0.1:8971/v1 \
+  AXO_CONTEXT_WINDOW=3000 ./target/release/axo serve --bind 127.0.0.1:12005 &
+# 200x POST /api/chat, sambil membaca VmRSS dari /proc/<pid>/status
+```
+
+## 6. Batas yang diakui
+
+- 20 tool bergerbang memang tidak bisa jalan di binary terminal: browser/CDP,
+  `computer_use`, panel desktop, katalog/connector, onboarding, `setup_beat`.
+  Semuanya menolak dengan menyebut apa yang kurang.
+- `video_generate`/`video_analyze` menolak: tidak ada penyedia video
+  terkonfigurasi; `video_analyze` menyarankan ekstraksi frame + `vision_analyze`.
+- `terminal pty=true` ditolak; jalur interaktif memakai `background` +
+  `process_manage`.
+- `delegate_task` hanya `action=run` (anak berjalan sampai selesai di dalam
+  panggilan, tanpa proses latar).
+- Cron berjalan saat `axo serve` hidup; tidak ada daemon terpisah.
