@@ -1,0 +1,5 @@
+# Reference copies kept for license audit only; they are never built.
+upstream/** linguist-vendored
+
+# Screenshots: binary, not diffable.
+docs/media/** binary
