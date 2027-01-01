@@ -1,0 +1,21 @@
+[package]
+name = "axo"
+description = "AXO AGENT — single static binary: axo tui | axo serve | axo run"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "axo"
+path = "src/main.rs"
+
+[dependencies]
+axo-core = { path = "../axo-core" }
+axo-tui = { path = "../axo-tui" }
+axo-web = { path = "../axo-web" }
+anyhow.workspace = true
+clap.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

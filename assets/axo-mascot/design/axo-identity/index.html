@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Axo: ikon APK dan splash</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --ink: #f4eef0;
+        --muted: #ffffff85;
+        --blush: #ff9fb3;
+        --line: #ffffff1a;
+        font-family:
+          ui-sans-serif,
+          system-ui,
+          -apple-system,
+          "Segoe UI",
+          Roboto,
+          sans-serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: radial-gradient(
+          90% 60% at 50% 0%,
+          #191520 0%,
+          #0b0b0f 55%,
+          #06060a 100%
+        );
+        color: var(--ink);
+        padding: 40px 24px 80px;
+      }
+      main {
+        max-width: 1040px;
+        margin: 0 auto;
+        display: grid;
+        gap: 40px;
+      }
+      header h1 {
+        margin: 0 0 8px;
+        font-size: 30px;
+        letter-spacing: -0.02em;
+      }
+      header p {
+        margin: 0;
+        color: var(--muted);
+        max-width: 62ch;
+        line-height: 1.6;
+      }
+      section {
+        border-top: 1px solid var(--line);
+        padding-top: 28px;
+        display: grid;
+        gap: 18px;
+      }
+      h2 {
+        margin: 0;
+        font-size: 13px;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        color: #ffffff6b;
+      }
+      .row {
+        display: flex;
+        gap: 26px;
+        align-items: flex-end;
+        flex-wrap: wrap;
+      }
+      figure {
+        margin: 0;
+        display: grid;
+        gap: 8px;
+        justify-items: center;
+      }
+      figcaption {
+        font-size: 11px;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+      .tile {
+        border-radius: 26px;
+        padding: 18px;
+        display: grid;
+        place-items: center;
+        gap: 18px;
+      }
+      .tile.dark {
+        background: #121216;
+        box-shadow: inset 0 0 0 1px #ffffff0f;
+      }
+      .tile.light {
+        background: #eef0f4;
+        box-shadow: inset 0 0 0 1px #00000018;
+      }
+      .tile.light figcaption {
+        color: #3c3c42;
+      }
+      .launcher {
+        width: 96px;
+        height: 96px;
+        border-radius: 22px;
+        overflow: hidden;
+        display: grid;
+        place-items: center;
+        background: linear-gradient(#2f2f36, #1a1a1f);
+        box-shadow:
+          0 10px 20px #00000066,
+          inset 0 0 0 1px #ffffff10;
+      }
+      .launcher img {
+        width: 82%;
+        height: 82%;
+        display: block;
+      }
+      iframe {
+        width: 100%;
+        height: 900px;
+        border: 0;
+        border-radius: 22px;
+        background: #0b0b0f;
+        box-shadow: inset 0 0 0 1px #ffffff12;
+      }
+      .grid2 {
+        display: grid;
+        gap: 20px;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      }
+      .card {
+        background: #ffffff08;
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 16px 18px;
+        display: grid;
+        gap: 8px;
+      }
+      .card h3 {
+        margin: 0;
+        font-size: 14px;
+      }
+      .card p,
+      .card li {
+        margin: 0;
+        font-size: 13px;
+        line-height: 1.6;
+        color: var(--muted);
+      }
+      .card ul {
+        margin: 0;
+        padding-left: 18px;
+        display: grid;
+        gap: 4px;
+      }
+      code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+        background: #ffffff12;
+        padding: 1px 5px;
+        border-radius: 5px;
+      }
+      a {
+        color: var(--blush);
+      }
+      a.button {
+        display: inline-block;
+        border: 1px solid #ffffff1f;
+        background: #ffffff10;
+        color: var(--ink);
+        font-size: 13px;
+        padding: 9px 16px;
+        border-radius: 11px;
+        text-decoration: none;
+      }
+      a.button:hover {
+        background: #ffffff1e;
+      }
+      .frames {
+        display: flex;
+        gap: 14px;
+        overflow-x: auto;
+        padding-bottom: 6px;
+      }
+      .frames img {
+        width: 168px;
+        border-radius: 16px;
+        box-shadow: 0 12px 24px #00000066;
+      }
+      .safe {
+        position: relative;
+        width: 208px;
+        height: 208px;
+        border-radius: 50%;
+        background: conic-gradient(from 0deg, #ffffff10, #ffffff18, #ffffff10);
+        display: grid;
+        place-items: center;
+        overflow: hidden;
+      }
+      .safe::after {
+        content: "";
+        position: absolute;
+        inset: 17%;
+        border: 1px dashed #ff9fb3b3;
+        border-radius: 50%;
+      }
+      .safe img {
+        width: 100%;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Axo: ikon APK dan splash screen</h1>
+        <p>
+          Maskot asli (<code>public/brand/axo-plush.png</code>, ditambah wajah,
+          telinga, dan headphone dari <code>assets/companion.svg</code>) dipakai
+          utuh tanpa diubah, tanpa laptop di adegan, dengan badge terminal
+          <code>&gt;_</code>. Latar squircle <code>#0A0A0A</code> dan ambient
+          glow lembut. Splash muncul dalam 0,65 detik. Belum ada yang dipasang
+          ke aplikasi; ini untuk validasi.
+        </p>
+      </header>
+
+      <section>
+        <h2>Ikon aplikasi</h2>
+        <div class="row">
+          <figure>
+            <img
+              src="out/icon-512.png"
+              width="256"
+              height="256"
+              alt="Ikon Axo"
+              style="border-radius: 22.5%"
+            />
+            <figcaption>512 px, master</figcaption>
+          </figure>
+          <figure>
+            <img
+              src="out/icon-192.png"
+              width="192"
+              height="192"
+              alt="Ikon 192"
+              style="border-radius: 22.5%"
+            />
+            <figcaption>192 px (xxxhdpi)</figcaption>
+          </figure>
+          <figure>
+            <img
+              src="out/icon-96.png"
+              width="96"
+              height="96"
+              alt="Ikon 96"
+              style="border-radius: 22.5%"
+            />
+            <figcaption>96 px (xxhdpi)</figcaption>
+          </figure>
+          <figure>
+            <img
+              src="out/icon-72.png"
+              width="72"
+              height="72"
+              alt="Ikon 72"
+              style="border-radius: 22.5%"
+            />
+            <figcaption>72 px (xhdpi)</figcaption>
+          </figure>
+          <figure>
+            <img
+              src="out/icon-48.png"
+              width="48"
+              height="48"
+              alt="Ikon 48"
+              style="border-radius: 22.5%"
+            />
+            <figcaption>48 px (hdpi)</figcaption>
+          </figure>
+        </div>
+        <div class="row">
+          <div class="tile light">
+            <div class="launcher"><img src="out/icon-512.png" alt="" /></div>
+            <figcaption>di home screen, latar terang</figcaption>
+          </div>
+          <figure>
+            <img src="out/icon-round-512.png" width="96" height="96" alt="" />
+            <figcaption>mask bulat</figcaption>
+          </figure>
+          <figure>
+            <div class="safe">
+              <img src="out/adaptive-foreground-432.png" alt="" />
+            </div>
+            <figcaption>adaptive foreground + safe zone 66%</figcaption>
+          </figure>
+          <figure>
+            <img
+              src="out/monochrome-432.png"
+              width="96"
+              height="96"
+              alt=""
+              style="background: #23252b; border-radius: 50%"
+            />
+            <figcaption>monochrome (tema Android 13)</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section>
+        <h2>Splash screen, coba langsung</h2>
+        <div class="row">
+          <a class="button" href="splash.html" target="_blank" rel="noreferrer"
+            >Buka layar penuh</a
+          >
+          <span style="color: var(--muted); font-size: 13px">
+            Ada tombol Replay Animation, Pause, 0.5x/1x/1.5x, dan slider untuk
+            memeriksa per frame. Pratinjau 375 × 812.
+          </span>
+        </div>
+        <iframe src="splash.html" title="Pratinjau splash Axo"></iframe>
+        <div class="frames">
+          <img src="out/splash-0ms.png" alt="frame 0 ms" />
+          <img src="out/splash-110ms.png" alt="frame 110 ms" />
+          <img src="out/splash-220ms.png" alt="frame 220 ms" />
+          <img src="out/splash-320ms.png" alt="frame 320 ms" />
+          <img src="out/splash-450ms.png" alt="frame 450 ms" />
+          <img src="out/splash-560ms.png" alt="frame 560 ms" />
+          <img src="out/splash-650ms.png" alt="frame 650 ms" />
+          <img src="out/splash-900ms.png" alt="frame 900 ms" />
+        </div>
+      </section>
+
+      <section>
+        <h2>Kalau kamu setujui</h2>
+        <div class="grid2">
+          <div class="card">
+            <h3>Ikon</h3>
+            <ul>
+              <li>
+                <code>mipmap-mdpi/hdpi/xhdpi/xxhdpi/xxxhdpi</code>:
+                48/72/96/144/192 px
+              </li>
+              <li>
+                adaptive: foreground 432 px transparan (maskot + badge) +
+                background <code>#0A0A0A</code>
+              </li>
+              <li>monochrome 432 px untuk ikon bertema</li>
+              <li>Play Store: 512 px versi penuh</li>
+              <li>
+                Maskot 75% area ikon, utuh dan tidak terpotong; badge
+                <code>&gt;_</code> 20% di kanan bawah
+              </li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>Splash</h3>
+            <ul>
+              <li>
+                0–0,22 s maskot fade-in + scale 0,85 → 1; 0,18–0,38 s badge dan
+                judul; 0,32–0,65 s tagline diketik
+              </li>
+              <li>Total 0,65 detik, kursor berkedip sesudahnya</li>
+              <li>
+                Frame diam terakhir dipakai sebagai
+                <code>windowBackground</code> agar tidak ada layar putih
+              </li>
+              <li>
+                Versi <code>prefers-reduced-motion</code>: tanpa scale/pop,
+                hanya fade + ketik
+              </li>
+            </ul>
+          </div>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

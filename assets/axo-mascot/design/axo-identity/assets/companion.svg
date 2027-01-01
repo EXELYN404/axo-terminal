@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <defs>
+    <filter id="blush" x="-15%" y="-15%" width="130%" height="130%" color-interpolation-filters="sRGB">
+      <feColorMatrix type="hueRotate" values="-38" />
+      <feColorMatrix type="saturate" values="1.7" />
+    </filter>
+    <radialGradient id="face" cx="36%" cy="28%" r="86%">
+      <stop offset="0" stop-color="#fff8ee" />
+      <stop offset="1" stop-color="#eccdb0" />
+    </radialGradient>
+    <radialGradient id="ear" cx="50%" cy="30%" r="70%">
+      <stop offset="0" stop-color="#f3d5dd" />
+      <stop offset="1" stop-color="#d9aab5" />
+    </radialGradient>
+    <linearGradient id="band" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#c9c9cf" />
+      <stop offset="1" stop-color="#8e8e93" />
+    </linearGradient>
+  </defs>
+
+  <g filter="url(#blush)">
+    <image href="axo-plush.png" x="6" y="4" width="228" height="228" />
+  </g>
+
+  <g id="companion-ears">
+    <path d="M74 60c-3-16-1-28 6-32 8-4 16 4 20 18" fill="#f0bfcc" stroke="#dda6b5" stroke-width="1.2" />
+    <path d="M166 60c3-16 1-28-6-32-8-4-16 4-20 16" fill="#f0bfcc" stroke="#dda6b5" stroke-width="1.2" />
+    <path d="M82 52c-1-10 1-17 5-18 4-1 7 4 8 12" fill="#cf94a4" opacity="0.55" />
+    <path d="M158 52c1-10-1-17-5-18-4-1-7 4-8 12" fill="#cf94a4" opacity="0.55" />
+  </g>
+
+  <g id="companion-face">
+    <ellipse cx="120" cy="106" rx="51" ry="44" fill="url(#face)" />
+    <ellipse cx="103" cy="100" rx="5.6" ry="6.6" fill="#3b2b24" />
+    <ellipse cx="137" cy="100" rx="5.6" ry="6.6" fill="#3b2b24" />
+    <ellipse cx="101.2" cy="97.4" rx="1.9" ry="2.3" fill="#fff" opacity="0.9" />
+    <ellipse cx="135.2" cy="97.4" rx="1.9" ry="2.3" fill="#fff" opacity="0.9" />
+    <ellipse cx="87" cy="115" rx="10" ry="5.4" fill="#e7a38b" opacity="0.5" />
+    <ellipse cx="153" cy="115" rx="10" ry="5.4" fill="#e7a38b" opacity="0.5" />
+    <path d="M114 116q6 6 12 0" stroke="#3b2b24" stroke-width="3" fill="none" stroke-linecap="round" />
+  </g>
+
+  <g id="companion-headphones">
+    <path d="M58 96a62 62 0 0 1 124 0" fill="none" stroke="url(#band)" stroke-width="10.5" stroke-linecap="round" />
+    <rect x="42" y="90" width="25" height="44" rx="12.5" fill="url(#band)" />
+    <rect x="173" y="90" width="25" height="44" rx="12.5" fill="url(#band)" />
+    <rect x="46" y="98" width="8" height="28" rx="4" fill="#fff" opacity="0.35" />
+    <rect x="177" y="98" width="8" height="28" rx="4" fill="#fff" opacity="0.35" />
+  </g>
+</svg>

@@ -1,0 +1,9 @@
+/target
+**/*.rs.bk
+.axo/
+*.db
+*.db-wal
+*.db-shm
+node_modules/
+.openhands/
+.DS_Store

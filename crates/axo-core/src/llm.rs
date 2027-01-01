@@ -1,0 +1,308 @@
+//! Streaming chat-completions client (reqwest + tokio).
+//!
+//! One long-lived `reqwest::Client` (its own connection pool), one request per
+//! turn, and a stream that is dropped the moment the consumer stops reading —
+//! no task is left holding a chunk buffer, which is what keeps a 24-hour
+//! process flat.
+
+use std::pin::Pin;
+use std::time::Duration;
+
+use futures::{Stream, StreamExt};
+use serde_json::{json, Value};
+
+use crate::message::{ChatMessage, StreamDelta};
+
+#[derive(Debug, thiserror::Error)]
+pub enum LlmError {
+    #[error("http: {0}")]
+    Http(#[from] reqwest::Error),
+    #[error("upstream status {status}: {body}")]
+    Status { status: u16, body: String },
+    #[error("protocol: {0}")]
+    Protocol(String),
+}
+
+#[derive(Debug, Clone)]
+pub struct LlmConfig {
+    pub base_url: String,
+    pub api_key: String,
+    pub model: String,
+    pub max_tokens: Option<u32>,
+    pub temperature: Option<f32>,
+    /// Sent as `stream_options.include_usage`; providers that reject it must
+    /// leave it off.
+    pub stream_usage: bool,
+    pub timeout_secs: u64,
+}
+
+impl LlmConfig {
+    pub fn new(base_url: impl Into<String>, api_key: impl Into<String>, model: impl Into<String>) -> Self {
+        Self {
+            base_url: base_url.into(),
+            api_key: api_key.into(),
+            model: model.into(),
+            max_tokens: None,
+            temperature: None,
+            stream_usage: false,
+            timeout_secs: 600,
+        }
+    }
+
+    pub fn chat_completions_url(&self) -> String {
+        let base = self.base_url.trim_end_matches('/');
+        if base.ends_with("/chat/completions") {
+            base.to_string()
+        } else {
+            format!("{base}/chat/completions")
+        }
+    }
+}
+
+pub struct LlmClient {
+    http: reqwest::Client,
+    config: LlmConfig,
+}
+
+pub type DeltaStream = Pin<Box<dyn Stream<Item = Result<StreamDelta, LlmError>> + Send>>;
+
+impl LlmClient {
+    pub fn new(config: LlmConfig) -> Result<Self, LlmError> {
+        let http = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(20))
+            .timeout(Duration::from_secs(config.timeout_secs))
+            .pool_max_idle_per_host(2)
+            .tcp_keepalive(Duration::from_secs(60))
+            .build()?;
+        Ok(Self { http, config })
+    }
+
+    pub fn config(&self) -> &LlmConfig {
+        &self.config
+    }
+
+    pub fn request_body(&self, messages: &[ChatMessage], tools: &[Value]) -> Value {
+        let mut body = json!({
+            "model": self.config.model,
+            "messages": messages,
+            "stream": true,
+        });
+        if !tools.is_empty() {
+            body["tools"] = json!(tools);
+            body["tool_choice"] = json!("auto");
+        }
+        if let Some(max_tokens) = self.config.max_tokens {
+            body["max_tokens"] = json!(max_tokens);
+        }
+        if let Some(temperature) = self.config.temperature {
+            body["temperature"] = json!(temperature);
+        }
+        if self.config.stream_usage {
+            body["stream_options"] = json!({ "include_usage": true });
+        }
+        body
+    }
+
+    /// Opens the SSE stream. The returned stream owns the response body, so
+    /// dropping it cancels the request and frees the connection.
+    pub async fn stream_chat(&self, messages: &[ChatMessage], tools: &[Value]) -> Result<DeltaStream, LlmError> {
+        let body = self.request_body(messages, tools);
+        let response = self
+            .http
+            .post(self.config.chat_completions_url())
+            .bearer_auth(&self.config.api_key)
+            .header("accept", "text/event-stream")
+            .json(&body)
+            .send()
+            .await?;
+
+        let status = response.status();
+        if !status.is_success() {
+            let body = response.text().await.unwrap_or_default();
+            return Err(LlmError::Status { status: status.as_u16(), body });
+        }
+
+        let bytes = response.bytes_stream();
+        let state = SseState { bytes: Box::pin(bytes), buffer: String::new(), done: false };
+
+        type Batch = Vec<Result<StreamDelta, LlmError>>;
+        let batches = futures::stream::unfold(state, |mut state| async move {
+            if state.done {
+                return None;
+            }
+            loop {
+                // Drain everything already buffered before reading more bytes.
+                if let Some(frame) = state.take_frame() {
+                    match parse_frame(&frame) {
+                        Ok(Some(deltas)) => {
+                            return Some((deltas.into_iter().map(Ok).collect::<Batch>(), state))
+                        }
+                        Ok(None) => continue,
+                        Err(err) => {
+                            state.done = true;
+                            return Some((vec![Err(err)], state));
+                        }
+                    }
+                }
+                match state.bytes.next().await {
+                    Some(Ok(chunk)) => {
+                        state.buffer.push_str(&String::from_utf8_lossy(&chunk));
+                    }
+                    Some(Err(err)) => {
+                        state.done = true;
+                        return Some((vec![Err(LlmError::Http(err))], state));
+                    }
+                    None => {
+                        state.done = true;
+                        let frame = state.buffer.trim().to_string();
+                        if frame.is_empty() {
+                            return None;
+                        }
+                        return match parse_frame(&frame) {
+                            Ok(Some(deltas)) => {
+                                Some((deltas.into_iter().map(Ok).collect::<Batch>(), state))
+                            }
+                            Ok(None) => None,
+                            Err(err) => Some((vec![Err(err)], state)),
+                        };
+                    }
+                }
+            }
+        });
+
+        Ok(Box::pin(batches.flat_map(futures::stream::iter)))
+    }
+}
+
+struct SseState {
+    bytes: Pin<Box<dyn Stream<Item = Result<bytes::Bytes, reqwest::Error>> + Send>>,
+    buffer: String,
+    done: bool,
+}
+
+impl SseState {
+    /// Splits one complete `\n\n`-delimited frame off the buffer.
+    fn take_frame(&mut self) -> Option<String> {
+        let idx = self.buffer.find("\n\n")?;
+        let frame = self.buffer[..idx].to_string();
+        self.buffer.drain(..idx + 2);
+        Some(frame)
+    }
+}
+
+/// Parses one SSE frame. `Ok(None)` means keep-alive/comment with no deltas.
+pub fn parse_frame(frame: &str) -> Result<Option<Vec<StreamDelta>>, LlmError> {
+    let mut deltas = Vec::new();
+    for line in frame.lines() {
+        let line = line.trim_start();
+        let Some(payload) = line.strip_prefix("data:") else {
+            continue; // ": keep-alive" comments and event: lines
+        };
+        let payload = payload.trim();
+        if payload == "[DONE]" {
+            return Ok(Some(deltas));
+        }
+        if payload.is_empty() {
+            continue;
+        }
+        let value: Value = serde_json::from_str(payload)
+            .map_err(|err| LlmError::Protocol(format!("bad sse json: {err}")))?;
+        if let Some(message) = value.get("error") {
+            return Err(LlmError::Protocol(format!("provider error: {message}")));
+        }
+        let Some(choice) = value.get("choices").and_then(|c| c.get(0)) else {
+            continue; // usage-only chunk
+        };
+        if let Some(delta) = choice.get("delta") {
+            if let Some(text) = delta.get("content").and_then(Value::as_str) {
+                if !text.is_empty() {
+                    deltas.push(StreamDelta::Content(text.to_string()));
+                }
+            }
+            let reasoning = delta
+                .get("reasoning_content")
+                .or_else(|| delta.get("reasoning"))
+                .and_then(Value::as_str);
+            if let Some(text) = reasoning {
+                if !text.is_empty() {
+                    deltas.push(StreamDelta::Reasoning(text.to_string()));
+                }
+            }
+            if let Some(calls) = delta.get("tool_calls").and_then(Value::as_array) {
+                for call in calls {
+                    let index = call.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
+                    let function = call.get("function");
+                    deltas.push(StreamDelta::ToolCall {
+                        index,
+                        id: call.get("id").and_then(Value::as_str).map(str::to_string),
+                        name: function
+                            .and_then(|f| f.get("name"))
+                            .and_then(Value::as_str)
+                            .map(str::to_string),
+                        arguments: function
+                            .and_then(|f| f.get("arguments"))
+                            .and_then(Value::as_str)
+                            .map(str::to_string),
+                    });
+                }
+            }
+        }
+        if let Some(reason) = choice.get("finish_reason").and_then(Value::as_str) {
+            deltas.push(StreamDelta::Finish(reason.to_string()));
+        }
+    }
+    if deltas.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(deltas))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_text_and_tool_deltas() {
+        let frame = concat!(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"Hel\"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"lo\"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",",
+            "\"function\":{\"name\":\"terminal\",\"arguments\":\"{\\\"comm\"}}]}}]}\n\n"
+        );
+        let deltas = parse_frame(frame).unwrap().unwrap();
+        assert_eq!(deltas[0], StreamDelta::Content("Hel".into()));
+        assert!(matches!(deltas[2], StreamDelta::ToolCall { index: 0, .. }));
+    }
+
+    #[test]
+    fn ignore_keepalives_and_usage_chunks() {
+        assert!(parse_frame(": ping").unwrap().is_none());
+        assert!(parse_frame("data: {\"choices\":[],\"usage\":{\"total_tokens\":3}}").unwrap().is_none());
+    }
+
+    #[test]
+    fn surfaces_provider_errors() {
+        let err = parse_frame("data: {\"error\":{\"message\":\"no quota\"}}").unwrap_err();
+        assert!(matches!(err, LlmError::Protocol(_)));
+    }
+
+    #[test]
+    fn body_carries_schemas_untouched() {
+        let client = LlmClient::new(LlmConfig::new("https://api.example.com/v1", "k", "m")).unwrap();
+        let tools = crate::contract::tools_payload(&["terminal"]);
+        let body = client.request_body(&[ChatMessage::user("hi")], &tools);
+        assert_eq!(body["stream"], json!(true));
+        assert_eq!(body["tool_choice"], json!("auto"));
+        assert_eq!(body["tools"][0]["function"]["name"], json!("terminal"));
+        assert_eq!(body["messages"][0]["role"], json!("user"));
+    }
+
+    #[test]
+    fn url_normalisation() {
+        let cfg = LlmConfig::new("https://api.example.com/v1/", "k", "m");
+        assert_eq!(cfg.chat_completions_url(), "https://api.example.com/v1/chat/completions");
+        let cfg = LlmConfig::new("https://api.example.com/v1/chat/completions", "k", "m");
+        assert_eq!(cfg.chat_completions_url(), "https://api.example.com/v1/chat/completions");
+    }
+}

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>AXO AGENT</title>
+    <meta name="theme-color" content="#FFB6C1" />
+    <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/assets/axo-mascot.png" />
+    <link rel="stylesheet" href="/assets/companion-avatar.css" />
+    <link rel="stylesheet" href="/assets/app.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/">
+        <span class="axo-frame">
+          <span class="companion-avatar motion-keep alive" id="axo" aria-hidden="true">
+            <span class="companion-body"></span>
+            <span class="companion-face"><i></i><i></i><b></b></span>
+            <span class="companion-headphones"></span>
+            <span class="companion-laptop"></span>
+          </span>
+        </span>
+        <span class="brand-text">
+          <strong>AXO AGENT</strong>
+          <small id="phase">idle</small>
+        </span>
+      </a>
+    </header>
+
+    <main id="transcript" class="transcript" aria-live="polite">
+      <article class="msg agent">
+        <span class="who">AXO AGENT</span>
+        <div class="bubble">Halo. Saya AXO AGENT, agen terminal berbasis Hermes. Tanyakan apa saja.</div>
+      </article>
+    </main>
+
+    <form id="composer" class="composer">
+      <textarea id="prompt" rows="1" placeholder="Tulis pesan…" autocomplete="off"></textarea>
+      <button id="send" type="submit" aria-label="Kirim">↑</button>
+    </form>
+
+    <script src="/assets/app.js" type="module"></script>
+  </body>
+</html>

@@ -1,0 +1,474 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Axo splash</title>
+    <style>
+      :root {
+        --phone-w: 375px;
+        color-scheme: dark;
+        font-family:
+          ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont,
+          "Segoe UI", Roboto, sans-serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: radial-gradient(
+          80% 60% at 50% 0%,
+          #1a1620 0%,
+          #0b0b0f 55%,
+          #06060a 100%
+        );
+        color: #f4eef0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 44px;
+        padding: 32px;
+        flex-wrap: wrap;
+      }
+      .phone {
+        width: var(--phone-w);
+        aspect-ratio: 375 / 812;
+        border-radius: 46px;
+        padding: 10px;
+        background: linear-gradient(160deg, #2a2a30, #121216);
+        box-shadow:
+          0 40px 80px #000000a6,
+          0 0 0 1px #ffffff14,
+          inset 0 0 0 1px #ffffff0f;
+        flex: none;
+      }
+      .screen {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        border-radius: 38px;
+        overflow: hidden;
+        background: #0a0a0a;
+        isolation: isolate;
+      }
+      .glow,
+      .scene {
+        position: absolute;
+        inset: 0;
+      }
+      .glow {
+        background:
+          radial-gradient(58% 30% at 50% 30%, #ff9fb33d 0%, transparent 68%),
+          radial-gradient(70% 34% at 50% 104%, #ff9fb31a 0%, transparent 70%);
+        opacity: 0;
+      }
+      .mascot {
+        position: absolute;
+        left: 50%;
+        top: 16%;
+        width: 58%;
+        translate: -50% 0;
+        opacity: 0;
+        filter: drop-shadow(0 18px 26px #00000080);
+        transform-origin: 50% 60%;
+      }
+      .mascot svg,
+      .mascot img {
+        display: block;
+        width: 100%;
+        height: auto;
+        overflow: visible;
+      }
+      .badge {
+        position: absolute;
+        right: 21%;
+        top: 30.5%;
+        width: 16.5%;
+        aspect-ratio: 1;
+        border-radius: 27%;
+        background: linear-gradient(
+          160deg,
+          #1c1c1c 0%,
+          #141414 62%,
+          #101010 100%
+        );
+        border: 1.5px solid #ffffff2e;
+        box-shadow:
+          0 10px 20px #000000a6,
+          inset 0 2px 5px #ffffff1f;
+        display: grid;
+        place-items: center;
+        opacity: 0;
+        transform-origin: 50% 50%;
+      }
+      .badge span {
+        font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+        font-weight: 700;
+        font-size: 22px;
+        line-height: 1;
+        letter-spacing: -0.02em;
+        color: #ffffff;
+        translate: 0 -2%;
+      }
+      .lockup {
+        position: absolute;
+        inset: auto 0 22% 0;
+        display: grid;
+        justify-items: center;
+        gap: 10px;
+        text-align: center;
+        pointer-events: none;
+      }
+      .lockup h1 {
+        margin: 0;
+        font-size: 46px;
+        line-height: 1;
+        letter-spacing: -0.03em;
+        font-weight: 800;
+        background: linear-gradient(180deg, #fff 30%, #ffd5dd 130%);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+        opacity: 0;
+      }
+      .tagline {
+        margin: 0;
+        min-height: 1.2em;
+        font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+        font-size: 13px;
+        letter-spacing: 0.04em;
+        color: #a1a1aa;
+        opacity: 0;
+        white-space: pre;
+      }
+      .tagline .caret {
+        color: #a1a1aa;
+      }
+      .blink {
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: blink 4.2s ease-in-out infinite;
+      }
+      .still .blink {
+        animation: none;
+      }
+      @keyframes blink {
+        0%,
+        92%,
+        100% {
+          transform: scaleY(1);
+        }
+        94.5% {
+          transform: scaleY(0.1);
+        }
+      }
+      .panel {
+        width: 310px;
+        display: grid;
+        gap: 14px;
+      }
+      .panel h2 {
+        margin: 0;
+        font-size: 13px;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        color: #ffffff6b;
+        font-weight: 600;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      button,
+      a.button {
+        appearance: none;
+        border: 1px solid #ffffff1f;
+        background: #ffffff0f;
+        color: #f4eef0;
+        font: inherit;
+        font-size: 13px;
+        padding: 8px 14px;
+        border-radius: 10px;
+        cursor: pointer;
+      }
+      button:hover,
+      a.button:hover {
+        background: #ffffff1c;
+      }
+      button[aria-pressed="true"] {
+        background: #ff9fb32e;
+        border-color: #ff9fb36b;
+      }
+      input[type="range"] {
+        width: 100%;
+        accent-color: #ff9fb3;
+      }
+      .mono {
+        font-variant-numeric: tabular-nums;
+        font-size: 13px;
+        color: #ffd5dd;
+        margin: 0;
+      }
+      .meta {
+        font-size: 12px;
+        line-height: 1.6;
+        color: #ffffff80;
+        margin: 0;
+      }
+      .meta b {
+        color: #ffd5dd;
+        font-weight: 600;
+      }
+      code {
+        font-family: ui-monospace, Menlo, Consolas, monospace;
+        color: #ffd5dd;
+      }
+      /* `?bare=1` drops the phone mock so the frame can be exported as the
+         device screen itself, edge to edge. */
+      body.bare {
+        padding: 0;
+        gap: 0;
+        background: #0a0a0a;
+      }
+      body.bare .phone {
+        width: 100vw;
+        height: 100vh;
+        aspect-ratio: auto;
+        border-radius: 0;
+        padding: 0;
+        background: #0a0a0a;
+        box-shadow: none;
+      }
+      body.bare .screen {
+        border-radius: 0;
+      }
+      body.bare .panel {
+        display: none;
+      }
+      @media (max-width: 880px) {
+        body {
+          gap: 22px;
+          padding: 18px;
+        }
+        .panel {
+          width: min(390px, 100%);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="phone">
+      <div class="screen" id="screen">
+        <div class="glow" id="glow"></div>
+        <div class="scene">
+          <div class="mascot" id="mascot"></div>
+          <div class="badge" id="badge"><span>&gt;_</span></div>
+        </div>
+        <div class="lockup">
+          <h1 id="title">Axo</h1>
+          <p class="tagline" id="tagline"
+            ><span id="typed"></span><span class="caret" id="caret">_</span></p
+          >
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Muncul dalam 0,65 detik</h2>
+      <div class="row">
+        <button id="replay">Replay Animation</button>
+        <button id="pause" aria-pressed="false">Pause</button>
+      </div>
+      <div class="row" id="speeds">
+        <button data-speed="0.5">0.5x</button>
+        <button data-speed="1" aria-pressed="true">1x</button>
+        <button data-speed="1.5">1.5x</button>
+      </div>
+      <input id="scrub" type="range" min="0" max="900" value="0" step="10" />
+      <p class="mono" id="clock">0.00 s / 0.65 s</p>
+      <p class="meta">
+        <b>Tahap 1 · 0–0,22 s</b> maskot asli fade-in + scale 0,85 → 1
+        (ease-out)<br />
+        <b>Tahap 2 · 0,18–0,38 s</b> badge <code>&gt;_</code> pop-in di kanan
+        bawah maskot, judul "Axo" ikut muncul<br />
+        <b>Tahap 3 · 0,32–0,65 s</b> tagline <code>&gt; build anything_</code>
+        diketik cepat, kursor berkedip halus
+      </p>
+      <p class="meta">
+        Pratinjau 375 × 812. Tombol Replay Animation mengulang dari 0. Tidak ada
+        laptop di adegan ini: maskot asli utuh, badge terminal, latar #0A0A0A.
+      </p>
+    </div>
+
+    <script type="module">
+      const params = new URLSearchParams(location.search);
+      const screen = document.getElementById("screen");
+      const mascotHost = document.getElementById("mascot");
+      const badge = document.getElementById("badge");
+      const glow = document.getElementById("glow");
+      const title = document.getElementById("title");
+      const tagline = document.getElementById("tagline");
+      const typed = document.getElementById("typed");
+      const caret = document.getElementById("caret");
+
+      async function inlineSvg(url, host) {
+        const res = await fetch(url);
+        host.innerHTML = await res.text();
+        // Inlined markup resolves relative hrefs against this page, not the file.
+        for (const image of host.querySelectorAll("image")) {
+          const href = image.getAttribute("href");
+          if (href && !href.includes("/"))
+            image.setAttribute("href", `assets/${href}`);
+        }
+      }
+      await inlineSvg("assets/companion.svg", mascotHost);
+
+      for (const shape of mascotHost.querySelectorAll(
+        "#companion-face ellipse",
+      )) {
+        if (getComputedStyle(shape).fill === "rgb(59, 43, 36)")
+          shape.classList.add("blink");
+      }
+
+      const TEXT = "> build anything";
+      const CHARS = [...TEXT];
+      const spans = CHARS.map((char) => {
+        const span = document.createElement("span");
+        span.textContent = char;
+        span.style.opacity = "0";
+        typed.append(span);
+        return span;
+      });
+
+      // The timeline is paint-by-number on purpose: every property is written
+      // from its own progress, so any frame can be reproduced exactly.
+      const clamp01 = (value) => Math.min(1, Math.max(0, value));
+      const easeOutCubic = (p) => 1 - Math.pow(1 - p, 3);
+      const easeOutBack = (p) =>
+        1 + 2.2 * Math.pow(p - 1, 3) + 1.3 * Math.pow(p - 1, 2);
+      const progress = (time, delay, duration) =>
+        clamp01((time - delay) / duration);
+      // Reduced motion keeps the beats but drops every transform.
+      const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+      const TOTAL = 650;
+      const TYPE_FROM = 320;
+      const TYPE_TO = 650;
+
+      function paint(time) {
+        const glowIn = easeOutCubic(progress(time, 0, 260));
+        glow.style.opacity = String(glowIn);
+
+        const mascotIn = easeOutCubic(progress(time, 0, 220));
+        mascotHost.style.opacity = String(mascotIn);
+        mascotHost.style.transform = reduce
+          ? ""
+          : `translateY(${(1 - mascotIn) * 14}px) scale(${0.85 + 0.15 * mascotIn})`;
+
+        const badgeIn = easeOutBack(progress(time, 180, 200));
+        badge.style.opacity = String(clamp01((time - 180) / 90));
+        badge.style.transform = reduce
+          ? ""
+          : `scale(${0.55 + 0.45 * badgeIn})`;
+
+        const titleIn = easeOutCubic(progress(time, 180, 200));
+        title.style.opacity = String(titleIn);
+        title.style.transform = reduce
+          ? ""
+          : `translateY(${(1 - titleIn) * 12}px)`;
+        title.style.letterSpacing = `${-0.06 + 0.03 * titleIn}em`;
+
+        const tagIn = progress(time, 320, 60);
+        tagline.style.opacity = String(tagIn);
+        const typedChars = Math.round(
+          CHARS.length * progress(time, TYPE_FROM, TYPE_TO - TYPE_FROM),
+        );
+        spans.forEach((span, index) => {
+          span.style.opacity = index < typedChars ? "1" : "0";
+        });
+        // Solid while typing, then a soft blink once the line is complete.
+        const done = time >= TYPE_TO;
+        caret.style.opacity = done
+          ? String(0.35 + 0.65 * (0.5 + 0.5 * Math.cos(((time - TYPE_TO) / 620) * Math.PI * 2)))
+          : "1";
+      }
+
+      const scrub = document.getElementById("scrub");
+      const clock = document.getElementById("clock");
+      const pauseButton = document.getElementById("pause");
+      let time = 0;
+      let idle = 0;
+      let paused = false;
+      let speed = 1;
+
+      function seek(value) {
+        time = value;
+        paint(Math.min(value, TOTAL) + idle);
+        clock.textContent =
+          idle > 0
+            ? "0.65 s / 0.65 s · selesai"
+            : `${(value / 1000).toFixed(2)} s / 0.65 s`;
+        scrub.value = String(Math.round(value));
+      }
+
+      function setPaused(next) {
+        paused = next;
+        pauseButton.setAttribute("aria-pressed", String(next));
+        pauseButton.textContent = next ? "Resume" : "Pause";
+      }
+
+      let last = performance.now();
+      function frame(now) {
+        const delta = Math.min(now - last, 120);
+        last = now;
+        if (!paused) {
+          // Past the entrance the blink keeps running without replaying it.
+          if (time < TOTAL) time = Math.min(TOTAL, time + delta * speed);
+          else idle += delta * speed;
+          seek(time);
+        }
+        requestAnimationFrame(frame);
+      }
+
+      scrub.max = String(TOTAL);
+      scrub.addEventListener("input", () => {
+        setPaused(true);
+        idle = 0;
+        seek(Number(scrub.value));
+      });
+      pauseButton.addEventListener("click", () => setPaused(!paused));
+      document.getElementById("replay").addEventListener("click", () => {
+        time = 0;
+        idle = 0;
+        seek(0);
+        setPaused(false);
+      });
+      for (const button of document.querySelectorAll("#speeds button")) {
+        button.addEventListener("click", () => {
+          for (const other of document.querySelectorAll("#speeds button"))
+            other.setAttribute("aria-pressed", String(other === button));
+          speed = Number(button.dataset.speed);
+        });
+      }
+
+      if (params.get("bare") === "1") {
+        document.body.classList.add("bare");
+      }
+      if (params.has("t")) {
+        document.body.classList.add("still");
+        setPaused(true);
+        seek(Number(params.get("t")));
+      } else {
+        seek(0);
+      }
+      window.__splashReady = true;
+      requestAnimationFrame((now) => {
+        last = now;
+        frame(now);
+      });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Axo icon</title>
+    <style>
+      :root {
+        --s: 512px;
+      }
+      html,
+      body {
+        margin: 0;
+        background: transparent;
+      }
+      #stage {
+        width: var(--s);
+        height: var(--s);
+        position: relative;
+        overflow: hidden;
+        border-radius: 22.5%;
+        isolation: isolate;
+        background: #0a0a0a;
+      }
+      #stage.v-foreground,
+      #stage.v-mono {
+        background: none;
+        border-radius: 0;
+      }
+      #stage.v-round {
+        border-radius: 50%;
+      }
+      .halo {
+        position: absolute;
+        left: 50%;
+        top: 47%;
+        width: 118%;
+        height: 118%;
+        transform: translate(-50%, -50%);
+        background: radial-gradient(
+          closest-side,
+          #ff9fb3 0%,
+          #ff9fb329 44%,
+          transparent 72%
+        );
+        opacity: 0.85;
+        filter: blur(calc(var(--s) * 0.014));
+      }
+      .mark {
+        position: absolute;
+        inset: 0;
+      }
+      /* Adaptive icons get masked to a circle or squircle, so the artwork has
+         to live inside the central 66% of the 432 px canvas. */
+      #stage.v-foreground .mark,
+      #stage.v-mono .mark {
+        transform: scale(0.62);
+        transform-origin: 50% 50%;
+      }
+      #stage.v-foreground .halo,
+      #stage.v-mono .halo {
+        display: none;
+      }
+      .mascot {
+        position: absolute;
+        left: 50%;
+        top: var(--mascot-top, 50%);
+        width: var(--mascot-w, 75%);
+        translate: -50% -50%;
+        filter: drop-shadow(
+          0 calc(var(--s) * 0.022) calc(var(--s) * 0.034) #00000073
+        );
+      }
+      .mascot svg,
+      .mascot img {
+        display: block;
+        width: 100%;
+        height: auto;
+        overflow: visible;
+      }
+      .badge {
+        position: absolute;
+        right: 12.5%;
+        bottom: 14%;
+        width: var(--badge-w, 20%);
+        aspect-ratio: 1;
+        border-radius: 27%;
+        background: linear-gradient(
+          160deg,
+          #1c1c1c 0%,
+          #141414 62%,
+          #101010 100%
+        );
+        border: calc(var(--s) * 0.0035) solid #ffffff2e;
+        box-shadow:
+          0 calc(var(--s) * 0.012) calc(var(--s) * 0.024) #00000080,
+          inset 0 calc(var(--s) * 0.003) calc(var(--s) * 0.008) #ffffff1f;
+        display: grid;
+        place-items: center;
+      }
+      .badge span {
+        font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+        font-weight: 700;
+        font-size: calc(var(--s) * 0.078);
+        letter-spacing: -0.02em;
+        line-height: 1;
+        color: #ffffff;
+        translate: 0 -2%;
+      }
+      .v-mono .mark {
+        filter: brightness(0) saturate(0) invert(1);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage">
+      <div class="halo"></div>
+      <div class="mark">
+        <div class="mascot" id="mascot-host"></div>
+        <div class="badge"><span>&gt;_</span></div>
+      </div>
+    </div>
+    <script type="module">
+      const params = new URLSearchParams(location.search);
+      const stage = document.getElementById("stage");
+      const size = Number(params.get("size") ?? 1024);
+      const variant = params.get("variant") ?? "full";
+      stage.style.setProperty("--s", `${size}px`);
+      stage.classList.add(`v-${variant}`);
+      if (params.get("round") === "1") stage.classList.add("v-round");
+      document.documentElement.style.setProperty("--s", `${size}px`);
+
+      // Tuning knobs, used while composing the mark; the renders pin them.
+      const tune = (name, property) => {
+        const value = params.get(name);
+        if (value)
+          document
+            .querySelector(".mark")
+            .style.setProperty(property, `${value}%`);
+      };
+      tune("mascot", "--mascot-w");
+      tune("mtop", "--mascot-top");
+      tune("badge", "--badge-w");
+
+      async function inlineSvg(url, host) {
+        const res = await fetch(url);
+        host.innerHTML = await res.text();
+        // Inlined markup resolves relative hrefs against this page, not the file.
+        for (const image of host.querySelectorAll("image")) {
+          const href = image.getAttribute("href");
+          if (href && !href.includes("/"))
+            image.setAttribute("href", `assets/${href}`);
+        }
+      }
+      await inlineSvg(
+        "assets/companion.svg",
+        document.getElementById("mascot-host"),
+      );
+
+      window.__ready = Promise.all(
+        [...document.images].map((img) => img.decode().catch(() => {})),
+      );
+    </script>
+  </body>
+</html>

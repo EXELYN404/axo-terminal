@@ -1,0 +1,441 @@
+//! The agentic loop.
+//!
+//! Hermes' turn is: append the user message, build the cached prompt, call the
+//! model with the tool schemas, run every tool call the model asked for, feed
+//! the results back, and repeat until the model answers without a tool call or
+//! the iteration budget runs out. Compaction runs before the budget is hit, not
+//! after the prompt overflows. Nothing about that shape is negotiable: it is
+//! where the agent's competence lives.
+
+use std::future::Future;
+use std::pin::Pin;
+
+use futures::StreamExt;
+use serde_json::Value;
+
+use crate::contract;
+use crate::llm::{DeltaStream, LlmClient, LlmError};
+use crate::memory::{MessageWindow, MemoryFiles, Store};
+use crate::message::{ChatMessage, StreamDelta, ToolCallBuilder};
+use crate::presence::Phase;
+use crate::prompt::{self, PromptInputs};
+use crate::tools::{ToolExecutor, ToolResult};
+
+#[derive(Debug, thiserror::Error)]
+pub enum AgentError {
+    #[error("llm: {0}")]
+    Llm(#[from] LlmError),
+    #[error("memory: {0}")]
+    Memory(#[from] crate::memory::MemoryError),
+    #[error("iteration budget exhausted after {0} turns")]
+    BudgetExhausted(usize),
+}
+
+/// Anything that can stream a chat completion. Implemented by `LlmClient`; a
+/// scripted implementation drives the loop in tests.
+pub trait ChatBackend: Send + Sync {
+    fn stream_chat<'a>(
+        &'a self,
+        messages: &'a [ChatMessage],
+        tools: &'a [Value],
+    ) -> Pin<Box<dyn Future<Output = Result<DeltaStream, LlmError>> + Send + 'a>>;
+}
+
+impl ChatBackend for LlmClient {
+    fn stream_chat<'a>(
+        &'a self,
+        messages: &'a [ChatMessage],
+        tools: &'a [Value],
+    ) -> Pin<Box<dyn Future<Output = Result<DeltaStream, LlmError>> + Send + 'a>> {
+        Box::pin(LlmClient::stream_chat(self, messages, tools))
+    }
+}
+
+/// Observes a turn: the TUI banner and the web mascot both hang off this.
+pub trait TurnObserver: Send {
+    fn phase(&mut self, _phase: Phase) {}
+    fn text(&mut self, _chunk: &str) {}
+    fn reasoning(&mut self, _chunk: &str) {}
+    fn tool_started(&mut self, _name: &str, _arguments: &str) {}
+    fn tool_finished(&mut self, _result: &ToolResult) {}
+    fn finished(&mut self, _text: &str) {}
+}
+
+impl TurnObserver for () {}
+
+#[derive(Debug, Clone)]
+pub struct AgentConfig {
+    pub max_iterations: usize,
+    /// Compact once the window has dropped this many messages to SQLite.
+    pub compact_after_evicted: usize,
+    /// Tools advertised in this session; empty means every contract tool.
+    pub enabled_tools: Vec<String>,
+    pub system_suffix: Option<String>,
+}
+
+impl Default for AgentConfig {
+    fn default() -> Self {
+        Self { max_iterations: 40, compact_after_evicted: 24, enabled_tools: Vec::new(), system_suffix: None }
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct TurnOutcome {
+    pub text: String,
+    pub iterations: usize,
+    pub tool_calls: usize,
+    pub compacted: bool,
+}
+
+pub struct Agent<B: ChatBackend> {
+    backend: B,
+    executor: ToolExecutor,
+    store: Store,
+    memory: MemoryFiles,
+    session_id: String,
+    window: MessageWindow,
+    config: AgentConfig,
+    system_prompt: String,
+    tools_payload: Vec<Value>,
+}
+
+impl<B: ChatBackend> Agent<B> {
+    pub fn new(
+        backend: B,
+        executor: ToolExecutor,
+        store: Store,
+        memory: MemoryFiles,
+        session_id: impl Into<String>,
+        config: AgentConfig,
+    ) -> Self {
+        let enabled: Vec<&str> = config.enabled_tools.iter().map(String::as_str).collect();
+        let inputs = PromptInputs {
+            soul: None,
+            context_files: Vec::new(),
+            skills_index: None,
+            memory: memory.memory().ok().flatten(),
+            user_profile: memory.user().ok().flatten(),
+            session_line: None,
+            runtime_line: Some(format!("cwd: {}", executor.workdir().display())),
+        };
+        let mut system_prompt = prompt::build(&inputs, &enabled).render();
+        if let Some(suffix) = config.system_suffix.as_deref() {
+            system_prompt.push_str("\n\n");
+            system_prompt.push_str(suffix);
+        }
+        let tools_payload = contract::tools_payload(&enabled);
+        Self {
+            backend,
+            executor,
+            store,
+            memory,
+            session_id: session_id.into(),
+            window: MessageWindow::default(),
+            config,
+            system_prompt,
+            tools_payload,
+        }
+    }
+
+    pub fn system_prompt(&self) -> &str {
+        &self.system_prompt
+    }
+
+    pub fn memory(&self) -> &MemoryFiles {
+        &self.memory
+    }
+
+    /// Loads the resident window from SQLite (newest page only).
+    pub fn hydrate(&mut self) -> Result<(), AgentError> {
+        let recent = self.store.recent(&self.session_id, crate::memory::IN_MEMORY_BUFFER_MESSAGES)?;
+        self.window = MessageWindow::default();
+        self.window.extend(recent);
+        Ok(())
+    }
+
+    fn request_messages(&self) -> Vec<ChatMessage> {
+        let mut messages = Vec::with_capacity(self.window.len() + 1);
+        messages.push(ChatMessage::system(self.system_prompt.clone()));
+        messages.extend(self.window.messages().iter().cloned());
+        messages
+    }
+
+    pub async fn run_turn<O: TurnObserver>(&mut self, input: &str, observer: &mut O) -> Result<TurnOutcome, AgentError> {
+        let now = unix_now();
+        self.store.create_session(&self.session_id, "axo session", now)?;
+        let user_message = ChatMessage::user(input);
+        self.store.append(&self.session_id, &user_message, now)?;
+        self.window.push(user_message);
+
+        let mut outcome = TurnOutcome::default();
+
+        for iteration in 0..self.config.max_iterations {
+            outcome.iterations = iteration + 1;
+            observer.phase(Phase::Thinking);
+
+            let messages = self.request_messages();
+            let mut stream = self.backend.stream_chat(&messages, &self.tools_payload).await?;
+
+            let mut text = String::new();
+            let mut builder = ToolCallBuilder::default();
+            let mut finished_reason: Option<String> = None;
+
+            while let Some(item) = stream.next().await {
+                match item? {
+                    StreamDelta::Content(chunk) => {
+                        observer.phase(Phase::Working);
+                        text.push_str(&chunk);
+                        observer.text(&chunk);
+                    }
+                    StreamDelta::Reasoning(chunk) => observer.reasoning(&chunk),
+                    StreamDelta::ToolCall { index, id, name, arguments } => {
+                        observer.phase(Phase::Thinking);
+                        builder.apply(index, id.as_deref(), name.as_deref(), arguments.as_deref());
+                    }
+                    StreamDelta::Finish(reason) => finished_reason = Some(reason),
+                }
+            }
+            // The stream is dropped here: the connection goes back to the pool
+            // and nothing keeps buffering chunks.
+            drop(stream);
+
+            let calls = builder.finish();
+            if calls.is_empty() {
+                let assistant = ChatMessage::assistant(text.clone());
+                self.store.append(&self.session_id, &assistant, unix_now())?;
+                self.window.push(assistant);
+                outcome.text = text;
+                observer.phase(Phase::Idle);
+                observer.finished(&outcome.text);
+                self.maybe_compact(&mut outcome)?;
+                return Ok(outcome);
+            }
+
+            let content = if text.is_empty() { None } else { Some(text.clone()) };
+            let assistant = ChatMessage::assistant_tool_calls(content, calls.clone());
+            self.store.append(&self.session_id, &assistant, unix_now())?;
+            self.window.push(assistant);
+            if !text.is_empty() {
+                outcome.text = text;
+            }
+
+            for call in calls {
+                outcome.tool_calls += 1;
+                observer.tool_started(&call.function.name, &call.function.arguments);
+                observer.phase(Phase::Working);
+                let result = self.executor.execute(&call.function.name, &call.function.arguments).await;
+                observer.tool_finished(&result);
+                let message = ChatMessage::tool_result(call.id.clone(), result.wire());
+                self.store.append(&self.session_id, &message, unix_now())?;
+                self.window.push(message);
+            }
+
+            let _ = finished_reason;
+        }
+
+        observer.phase(Phase::Error);
+        Err(AgentError::BudgetExhausted(self.config.max_iterations))
+    }
+
+    fn maybe_compact(&mut self, outcome: &mut TurnOutcome) -> Result<(), AgentError> {
+        if self.window.evicted() < self.config.compact_after_evicted {
+            return Ok(());
+        }
+        let keep = self.window.messages().len().min(crate::memory::HISTORY_PAGE);
+        let tail: Vec<ChatMessage> = self.window.messages()[self.window.len() - keep..].to_vec();
+        let summary = summarize(&tail);
+        self.store.replace_with_summary(&self.session_id, &summary, &tail, unix_now())?;
+        self.window = MessageWindow::default();
+        self.window.extend(tail);
+        outcome.compacted = true;
+        Ok(())
+    }
+}
+
+/// The deterministic tail-summary Hermes keeps when a model-written summary is
+/// unavailable. Tahap 2 replaces this with the upstream summariser prompt.
+fn summarize(tail: &[ChatMessage]) -> ChatMessage {
+    let mut lines = vec!["# Earlier conversation (compacted)".to_string()];
+    for message in tail {
+        let text = message.content.as_deref().unwrap_or("").trim();
+        if text.is_empty() {
+            continue;
+        }
+        let snippet: String = text.chars().take(160).collect();
+        lines.push(format!("- {:?}: {}", message.role, snippet.replace('\n', " ")));
+    }
+    ChatMessage::system(lines.join("\n"))
+}
+
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::message::{FunctionCall, ToolCall};
+    use futures::stream;
+    use std::sync::Mutex;
+
+    /// A scripted provider: each call plays back the next scripted chunk list.
+    struct Scripted {
+        rounds: Mutex<Vec<Vec<StreamDelta>>>,
+        seen: Mutex<Vec<Vec<ChatMessage>>>,
+    }
+
+    impl Scripted {
+        fn new(rounds: Vec<Vec<StreamDelta>>) -> Self {
+            Self { rounds: Mutex::new(rounds.into_iter().rev().collect()), seen: Mutex::new(Vec::new()) }
+        }
+    }
+
+    impl ChatBackend for Scripted {
+        fn stream_chat<'a>(
+            &'a self,
+            messages: &'a [ChatMessage],
+            _tools: &'a [Value],
+        ) -> Pin<Box<dyn Future<Output = Result<DeltaStream, LlmError>> + Send + 'a>> {
+            self.seen.lock().unwrap().push(messages.to_vec());
+            let round = self.rounds.lock().unwrap().pop().unwrap_or_default();
+            Box::pin(async move {
+                let items: Vec<Result<StreamDelta, LlmError>> = round.into_iter().map(Ok).collect();
+                let stream: DeltaStream = Box::pin(stream::iter(items));
+                Ok(stream)
+            })
+        }
+    }
+
+    #[derive(Default)]
+    struct Recorder {
+        phases: Vec<Phase>,
+        tools: Vec<String>,
+        text: String,
+    }
+
+    impl TurnObserver for Recorder {
+        fn phase(&mut self, phase: Phase) {
+            if self.phases.last() != Some(&phase) {
+                self.phases.push(phase);
+            }
+        }
+        fn text(&mut self, chunk: &str) {
+            self.text.push_str(chunk);
+        }
+        fn tool_started(&mut self, name: &str, _arguments: &str) {
+            self.tools.push(name.to_string());
+        }
+    }
+
+    fn agent_with(script: Vec<Vec<StreamDelta>>, dir: &std::path::Path) -> Agent<Scripted> {
+        let store = Store::open_in_memory().unwrap();
+        store.create_session("s1", "t", 0).unwrap();
+        Agent::new(
+            Scripted::new(script),
+            ToolExecutor::new(dir),
+            store,
+            MemoryFiles::new(dir),
+            "s1",
+            AgentConfig::default(),
+        )
+    }
+
+    #[tokio::test]
+    async fn plain_answer_ends_the_turn() {
+        let dir = std::env::temp_dir().join(format!("axo-agent-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut agent = agent_with(vec![vec![StreamDelta::Content("halo".into())]], &dir);
+        let mut rec = Recorder::default();
+        let outcome = agent.run_turn("hi", &mut rec).await.unwrap();
+        assert_eq!(outcome.text, "halo");
+        assert_eq!(rec.text, "halo");
+        assert_eq!(rec.phases.first(), Some(&Phase::Thinking));
+        assert_eq!(rec.phases.last(), Some(&Phase::Idle));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn tool_call_runs_then_the_model_answers() {
+        let dir = std::env::temp_dir().join(format!("axo-agent-tool-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = vec![
+            vec![StreamDelta::ToolCall {
+                index: 0,
+                id: Some("call_1".into()),
+                name: Some("terminal".into()),
+                arguments: Some(r#"{"command":"echo from-tool"}"#.into()),
+            }],
+            vec![StreamDelta::Content("done".into())],
+        ];
+        let mut agent = agent_with(script, &dir);
+        let mut rec = Recorder::default();
+        let outcome = agent.run_turn("run it", &mut rec).await.unwrap();
+        assert_eq!(outcome.tool_calls, 1);
+        assert_eq!(rec.tools, vec!["terminal".to_string()]);
+        assert_eq!(outcome.text, "done");
+
+        // The second request must carry the assistant tool_calls and the tool result.
+        let seen = agent.backend.seen.lock().unwrap();
+        let second = seen.last().unwrap();
+        assert_eq!(second[0].role, crate::message::Role::System);
+        assert!(second.iter().any(|m| m.tool_calls.is_some()));
+        let tool_msg = second.iter().find(|m| m.tool_call_id.is_some()).unwrap();
+        assert!(tool_msg.content.as_deref().unwrap().contains("from-tool"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn budget_is_enforced() {
+        let dir = std::env::temp_dir().join(format!("axo-agent-budget-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let loop_round: Vec<StreamDelta> = vec![StreamDelta::ToolCall {
+            index: 0,
+            id: Some("call_1".into()),
+            name: Some("terminal".into()),
+            arguments: Some(r#"{"command":"true"}"#.into()),
+        }];
+        let script = vec![loop_round; 3];
+        let store = Store::open_in_memory().unwrap();
+        let mut agent = Agent::new(
+            Scripted::new(script),
+            ToolExecutor::new(&dir),
+            store,
+            MemoryFiles::new(&dir),
+            "s1",
+            AgentConfig { max_iterations: 2, ..Default::default() },
+        );
+        let mut rec = Recorder::default();
+        let err = agent.run_turn("loop", &mut rec).await.unwrap_err();
+        assert!(matches!(err, AgentError::BudgetExhausted(2)));
+        assert_eq!(rec.phases.last(), Some(&Phase::Error));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn system_prompt_is_rebranded() {
+        let dir = std::env::temp_dir().join(format!("axo-agent-prompt-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let agent = agent_with(vec![], &dir);
+        assert!(agent.system_prompt().starts_with("You are AXO AGENT"));
+        assert_eq!(agent.tools_payload.len(), 60);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn compaction_summary_is_deterministic() {
+        let msg = summarize(&[ChatMessage::user("a very long thought that goes on and on")]);
+        let text = msg.content.unwrap();
+        assert!(text.starts_with("# Earlier conversation (compacted)"));
+        assert!(text.contains("a very long thought"));
+    }
+
+    #[test]
+    fn tool_contract_names_are_the_wire_names() {
+        assert!(contract::tool("write_file").is_some());
+        let call = ToolCall { id: "1".into(), kind: "function".into(), function: FunctionCall { name: "terminal".into(), arguments: "{}".into() } };
+        assert_eq!(call.function.name, "terminal");
+    }
+}
