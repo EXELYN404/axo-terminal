@@ -10,9 +10,13 @@ axo local                         # unduh (sekali) lalu buka TUI dengan Dolphin 
 axo local --pull                  # hanya unduh, keluar setelah selesai
 axo local --prompt "halo"         # satu pertanyaan, jawab, keluar
 axo local --serve                 # tetap melayani 127.0.0.1:8977, tanpa TUI
-axo local --quant Q8_0            # kuantisasi lain untuk model yang sama
+axo local --quant Q8_0            # --quant global: berlaku untuk local, tui, run, serve
 axo local --model LFM2.5-350M-Uncensored-i1
 ```
+
+`--quant` sekarang opsi global (seperti `--model`), jadi `axo serve --quant Q8_0`
+dan `axo tui --model dolphin3.0-qwen2.5-0.5b --quant Q8_0` memakai GGUF yang
+sama tanpa menyentuh katalog.
 
 Port bawaan `8977` hanya bisa dipakai satu proses. Kalau sudah ada `--serve` yang
 jalan, sesi kedua butuh `--port` lain; kalau tidak, `axo` berhenti sebelum memuat

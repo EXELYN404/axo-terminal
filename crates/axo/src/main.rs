@@ -29,6 +29,10 @@ struct Cli {
     #[arg(long, global = true, env = "AXO_BASE_URL")]
     base_url: Option<String>,
 
+    /// GGUF quantisation for a local model, e.g. Q4_K_M (default) or Q8_0.
+    #[arg(long, global = true, env = "AXO_QUANT")]
+    quant: Option<String>,
+
     /// Directory holding MEMORY.md, USER.md and sessions.db (default: ~/.axo).
     #[arg(long, global = true, env = "AXO_HOME")]
     home: Option<PathBuf>,
@@ -77,9 +81,6 @@ enum Command {
         /// Loopback port for the embedded chat endpoint. 0 picks a free one.
         #[arg(long, default_value_t = 8977)]
         port: u16,
-        /// Kuantisasi GGUF, mis. Q4_K_M (bawaan) atau Q8_0 (jauh lebih cepat).
-        #[arg(long)]
-        quant: Option<String>,
         /// Only download the weights, then exit.
         #[arg(long)]
         pull: bool,
@@ -110,6 +111,7 @@ struct Resolved {
     context_window: usize,
     enabled_tools: Vec<String>,
     compact_prompt: bool,
+    quant: Option<String>,
 }
 
 fn parse_tools(raw: Option<&str>) -> Vec<String> {
@@ -153,6 +155,7 @@ fn resolve(cli: &Cli) -> Resolved {
         context_window: cli.context_window.max(1_000),
         enabled_tools: parse_tools(cli.tools.as_deref()),
         compact_prompt: false,
+        quant: cli.quant.clone(),
     }
 }
 
@@ -243,10 +246,21 @@ const DEFAULT_LOCAL_PORT: u16 = 8977;
 /// The catalogue entry for the selected model, when it is one `axo` runs
 /// itself rather than one it reaches over HTTP.
 fn local_entry(resolved: &Resolved) -> Option<axo_core::ModelEntry> {
-    models_catalog(resolved)
+    let mut entry = models_catalog(resolved)
         .find(&resolved.model)
         .filter(|entry| entry.local)
-        .cloned()
+        .cloned()?;
+    if let Some(quant) = resolved.quant.clone() {
+        with_quant(&mut entry, quant);
+    }
+    Some(entry)
+}
+
+/// A different quantisation is a different file name, so the pinned `hf_file`
+/// from the catalogue has to go with it.
+fn with_quant(entry: &mut axo_core::ModelEntry, quant: String) {
+    entry.quant = Some(quant);
+    entry.hf_file = None;
 }
 
 fn local_file(entry: &axo_core::ModelEntry) -> anyhow::Result<(String, String)> {
@@ -307,6 +321,7 @@ async fn start_local(
             context_window: context,
             enabled_tools,
             compact_prompt: entry.compact_prompt,
+            quant: base.quant.clone(),
         },
         server,
     ))
@@ -357,7 +372,6 @@ async fn main() -> anyhow::Result<()> {
         Command::Local {
             model,
             port,
-            quant,
             pull,
             serve,
             prompt,
@@ -367,11 +381,8 @@ async fn main() -> anyhow::Result<()> {
             let mut entry = catalog.find(&wanted).cloned().ok_or_else(|| {
                 anyhow::anyhow!("{wanted} tidak ada di katalog; jalankan `axo models`")
             })?;
-            if let Some(quant) = quant {
-                // A different quant is a different file name, so the pinned
-                // name from the catalogue has to go with it.
-                entry.quant = Some(quant);
-                entry.hf_file = None;
+            if let Some(quant) = cli.quant.clone() {
+                with_quant(&mut entry, quant);
             }
 
             if pull {
