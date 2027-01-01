@@ -18,8 +18,8 @@ axo-terminal/
 │   │   ├── memory.rs           SQLite transcript + MEMORY.md/USER.md
 │   │   ├── tools.rs            eksekutor tool (terminal, read/write/patch/search)
 │   │   ├── message.rs          wire format OpenAI (role/tool_calls/tool_call_id)
-│   │   └── presence.rs         state agen → fase maskot
-│   ├── axo-tui/                ratatui + crossterm, banner Axo half-block
+│   │   └── presence.rs         state agen → label fase di status bar
+│   ├── axo-tui/                ratatui + crossterm, header naga + panel fakta agen
 │   ├── axo-web/                axum + rust-embed, SSE chat, aset web embedded
 │   └── axo/                    binary `axo`: tui | serve | run | banner | doctor
 ├── assets/
@@ -46,7 +46,7 @@ composer ──► Agent::run_turn
                 │      (diulang sampai model menjawab tanpa tool)
                 │  }
                 │  maybe_compact()  → summary + tail ke SQLite
-                └─ TurnObserver: TUI banner / SSE klien web
+                └─ TurnObserver: status bar TUI / SSE klien web
 ```
 
 ## Anggaran memori (target RSS 30–50 MB, 24 jam nonstop)

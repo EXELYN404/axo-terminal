@@ -39,3 +39,7 @@ What is derived from Hermes Agent:
 
 Axo mascot assets under assets/axo-mascot/ and assets/axo-mascot.png are the
 project owner's own artwork; see assets/axo-mascot/PROVENANCE.md.
+
+The ASCII dragon in crates/axo-tui/src/banner.rs is the Kali Linux mark as
+distributed with neofetch (https://github.com/dylanaraps/neofetch), MIT License,
+Copyright (c) 2015-2021 Dylan Araps.

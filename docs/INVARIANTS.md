@@ -130,8 +130,8 @@ status, nama tampilan asisten. Yang tidak boleh: apa pun di butir 1–3.
 
 - Uji: `crates/axo-web/src/lib.rs` → `index_is_branded_axo`,
   `embedded_assets_are_present`
-- Uji: `crates/axo-tui/src/banner.rs` → `palette_is_axo_pink_and_cream`,
-  `plush_has_ears_eyes_blush_and_a_smile`, `plush_is_left_right_symmetric`
+- Uji: `crates/axo-tui/src/banner.rs` → `the_art_is_dark_blue_and_gets_deeper`,
+  `the_panel_names_every_agent_fact`, `the_header_is_static`
 
 ## 11. Setiap tool kontrak punya pemilik
 

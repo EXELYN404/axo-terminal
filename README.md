@@ -1,193 +1,403 @@
 # AXO AGENT
 
-Agen terminal berwajah Axo yang berjalan sebagai **satu binary Rust statis** di
-Android Termux (RAM 2 GB) dan Chromebook (RAM 2,7 GB), 24 jam nonstop tanpa
-runtime Python di latar belakang.
+A terminal agent in one static Rust binary. Two front ends — a full-screen TUI and
+an embedded web app — persistent memory across sessions, sixty tool schemas, and a
+footprint that fits a phone.
 
-Kecerdasannya bukan buatan sendiri: agentic loop, skema tool calling, system
-prompt, memori persisten (`MEMORY.md`, `USER.md`), dan kompresi konteks berasal
-dari [NousResearch/hermes-agent](https://github.com/NousResearch/hermes-agent)
-(MIT). Yang diganti permukaannya — nama `axo`, banner, maskot, judul UI — dan
-nama upstream di dalam prompt: `contract::rebrand()` membersihkan deskripsi 60
-tool serta 10 konstanta prompt saat kontrak dimuat, jadi model tidak pernah
-mendengar, dan tidak pernah menyebut, merek upstream. Atribusi lisensi tetap
-ada di `NOTICE` dan `upstream/`.
+[![CI](https://github.com/EXELYN404/axo-terminal/actions/workflows/ci.yml/badge.svg)](https://github.com/EXELYN404/axo-terminal/actions/workflows/ci.yml)
+[![Version](https://img.shields.io/badge/version-0.1.2-informational)](https://github.com/EXELYN404/axo-terminal/releases)
+[![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![Rust](https://img.shields.io/badge/rust-1.78%2B-orange)](Cargo.toml)
 
-```
-  ▄█▄                ▄█▄
-  ████▄            ▄████
- ████████████████████████
-▄███████▀▀██████▀▀███████▄
-▀▀████▀████████████▀████▀▀
-  ███████▀▀████▀▀███████
- ████████████████████████
- ████████████████████████
-  █████████▀▀▀▀█████████
-  ▀███▀████████████▀███▀
-    ▀███▀▀██████▀▀███▀
-      ▀▀██████████▀▀
+![AXO AGENT terminal UI](docs/media/tui-idle.png)
 
-  AXO AGENT · terminal agent · lokal
-```
+---
 
-## Pakai
+## Contents
 
-```sh
-cargo build --release            # satu binary: target/release/axo
-export AXO_API_KEY=...           # atau OPENAI_API_KEY
-./target/release/axo             # TUI (default)
-./target/release/axo serve --bind 0.0.0.0:12001   # web UI
-./target/release/axo run "jelaskan isi repo ini"  # sekali jalan
-./target/release/axo banner      # cetak maskot
-./target/release/axo doctor      # konfigurasi + kontrak tool
-./target/release/axo models      # daftar model yang bisa dipilih
-```
+- [Why it exists](#why-it-exists)
+- [Preview](#preview)
+- [Install](#install)
+- [First run](#first-run)
+- [Terminal UI](#terminal-ui)
+- [Web UI](#web-ui)
+- [Configuration](#configuration)
+- [Models](#models)
+- [Tool catalogue](#tool-catalogue)
+- [Component map](#component-map)
+- [Architecture](#architecture)
+- [Development](#development)
+- [Measured results](#measured-results)
+- [Documentation](#documentation)
+- [License](#license)
 
-Variabel lingkungan: `AXO_API_KEY`, `AXO_BASE_URL` (default
-`https://api.openai.com/v1`), `AXO_MODEL` (default `gpt-4.1-mini`), `AXO_HOME`
-(default `~/.axo`, berisi `MEMORY.md`, `USER.md`, `sessions.db`, `kanban.db`,
-`todos.json`, `cron.json`, `skills/`), `AXO_WORKSPACE` (default direktori kerja),
-`AXO_BIND`, `AXO_CONTEXT_WINDOW` (default 128000, dipakai budget token),
-`AXO_WEB_TOKEN` (rahasia untuk `/api/*`, wajib bila bind bukan loopback),
-`AXO_TIMEOUT_SECS` (jeda maksimum tanpa data dari provider, default 600).
+---
 
-`AXO_TOOLS` (atau `--tools terminal,read_file,web_search`) membatasi katalog
-tool yang dikirim ke model. Skema 60 tool memakan ~30 ribu token prompt; di CPU
-kecil atau model 3B lokal, prefill sebesar itu butuh belasan menit. Menyebut
-beberapa tool saja memangkas prompt dan membuat turn pertama selesai dalam
-hitungan detik, tanpa mengubah satu pun skema di kontrak.
+## Why it exists
 
-Opsional, mengaktifkan tool yang butuh layanan luar:
+Most agents assume a workstation: a Python runtime, a package tree, half a
+gigabyte of RAM, a browser. AXO AGENT assumes the opposite. It targets devices
+that stay on and stay close — an Android phone under Termux, a Chromebook, a
+small always-on server — where the binding constraint is memory, not throughput.
 
-| Variabel | Membuka |
-|---|---|
-| `AXO_SEARCH_ENDPOINT` + `AXO_SEARCH_API_KEY` | `web_search` lewat API pencarian (tanpa ini: DuckDuckGo HTML) |
-| `AXO_IMAGE_MODEL` | `image_generate` (default `gpt-image-1`) |
-| `AXO_TTS_MODEL` | `text_to_speech` (default `gpt-4o-mini-tts`) |
-| `DISCORD_BOT_TOKEN` | `discord` / `discord_admin` (REST, tanpa gateway) |
+Three rules follow from that.
 
-## Pemilihan model
+**One binary, no runtime.** `cargo build --release` produces `target/release/axo`.
+Web assets are compiled in, memory lives in SQLite, and no interpreter starts in
+the background. The release binary is 6.9 MiB and idles under 10 MB of RSS.
 
-`spec/models.json` adalah katalog model: `axo models` mencetaknya di terminal,
-`axo serve` menampilkannya sebagai picker di GUI/web, dan TUI tetap memakai
-`--model <id>`. Tiap entri punya `id` (juga dipakai sebagai nama model ke
-provider), `base_url`, `context_window`, dan catatan singkat. Katalog itu dibekukan di dalam binary,
-lalu ditimpa `~/.axo/models.json` (bentuk sama, grup digabung per `id`), dan
-model yang dipakai saat `axo` dijalankan selalu ikut terdaftar di grup
-`Dari AXO_MODEL` supaya picker tidak pernah menyembunyikan model yang aktif.
+**The provider is a choice, not a dependency.** Any OpenAI-compatible endpoint
+works: a hosted frontier model, or `llama.cpp` on the same machine. Context
+budget, tool schemas, and token estimates adapt to whatever is selected, so a 3B
+model on four cores is a supported configuration rather than a compromise.
 
-Model yang butuh kunci API menyebut nama variabelnya di `api_key_env`; selama
-variabel itu kosong, barisnya tampil "butuh kunci" dan penolakan datang dari
-server, bukan dari UI.
+**Nothing is faked.** Twenty of the sixty tools address a desktop session this
+build does not have. They refuse with a specific reason instead of returning
+plausible output, and the interface shows the refusal. The same rule governs
+exits: a command that returns a non-zero status is reported as a failure, never
+as a success with a long output.
 
-`tools` mempersempit kontrak tool untuk model kecil: `true` (semua tool yang
-aktif), `false` (tanpa tool), atau daftar nama seperti `["terminal"]`. Skema
-tool ikut dihitung ulang di budget konteks, jadi memilih model 350M tidak lagi
-mengirim 3.600 token prompt yang membuatnya melantur.
+## Preview
 
-Grup `Uncensored` sengaja berdiri sendiri, tidak dicampur ke grup model umum:
+**Terminal UI — idle.** The header is a fixed system panel drawn once at start
+up: model, provider, context budget, enabled tools, session, workspace, memory,
+uptime, host, CPU. It does not animate, and it does not disappear while a turn
+runs.
 
-| Model | Endpoint | Catatan |
-|---|---|---|
-| `LFM2.5-350M-Uncensored-i1` | `http://127.0.0.1:8976/v1` | [mradermacher/LFM2.5-350M-Uncensored-i1-GGUF](https://huggingface.co/mradermacher/LFM2.5-350M-Uncensored-i1-GGUF), Q4_K_M |
+![Terminal UI, idle](docs/media/tui-idle.png)
 
-Menyiapkan model uncensored di mesin ini:
+**Terminal UI — turn in flight.** Presence moves to the status bar; the header
+stays exactly where it was.
+
+![Terminal UI, thinking](docs/media/tui-turn.png)
+
+**Terminal UI — turn finished.** Tool calls appear as one-line chips with their
+own status, and the transcript keeps the full record.
+
+![Terminal UI, turn complete](docs/media/tui-tool.png)
+
+**Web UI — home.** Model picker, new conversation, recent sessions, served by the
+same binary.
+
+![Web UI, home](docs/media/web-home.png)
+
+**Web UI — conversation.** Streaming text, tool chips, and a token footnote for
+every turn.
+
+![Web UI, conversation](docs/media/web-chat.png)
+
+## Install
+
+Requires Rust 1.78 or newer.
 
 ```sh
-curl -L -o /tmp/models/lfm25/LFM2.5-350M-Uncensored.i1-Q4_K_M.gguf \
-  https://huggingface.co/mradermacher/LFM2.5-350M-Uncensored-i1-GGUF/resolve/main/LFM2.5-350M-Uncensored.i1-Q4_K_M.gguf
-llama-server -m /tmp/models/lfm25/LFM2.5-350M-Uncensored.i1-Q4_K_M.gguf \
-  --port 8976 -c 8192 -t 4 --jinja
+git clone https://github.com/EXELYN404/axo-terminal
+cd axo-terminal
+cargo build --release
+./target/release/axo --version
 ```
 
-Pilihan model disimpan di `settings` SQLite (`active_model`) dan dipulihkan saat
-`axo serve` hidup lagi. Saat model diganti, `LlmClient` (satu `Arc` yang dipakai
-agent, tool media, dan sub-agent) dipindah ke `base_url` baru dan budget konteks
-ikut disesuaikan, jadi tidak perlu restart.
+For Termux and Chromebook Linux, `scripts/build-termux.sh` wraps the same build
+with the flag set that keeps the binary small, plus the device settings checklist
+that `docs/TERMUX.md` expands.
 
-## Endpoint Web
+## First run
 
-`axo serve` menyajikan halaman chat dan API-nya dari satu binary. Antarmukanya
-mengikuti bahasa desain iOS: bilah navigasi tembus pandang, gelembung iMessage
-(biru untuk Anda, abu-abu untuk Axo), indikator mengetik, kapsul untuk tool,
-sheet percakapan dari bawah, mode gelap otomatis, dan bingkai iPhone saat
-dibuka di layar lebar.
+```sh
+export AXO_API_KEY=...                       # or OPENAI_API_KEY
+./target/release/axo                         # terminal UI (default command)
+./target/release/axo run "ringkas isi repo ini"
+./target/release/axo serve --bind 0.0.0.0:8080
+```
 
-| Endpoint | Isi |
+To use a local model instead of a hosted one:
+
+```sh
+scripts/dev/local-model.sh                   # llama.cpp behind an OpenAI API
+export AXO_BASE_URL=http://127.0.0.1:8975/v1 AXO_API_KEY=local
+export AXO_MODEL=qwen2.5-3b-instruct AXO_TOOLS=terminal,read_file,search_files,todo_list
+./target/release/axo
+```
+
+The `AXO_TOOLS` line matters on small models: the full sixty-schema catalogue is
+roughly thirty thousand prompt tokens, and pre-filling that on four CPU cores
+takes minutes. Naming a handful of tools cuts the prompt to a few hundred tokens
+without changing a single schema in the contract.
+
+## Terminal UI
+
+`axo banner` prints the header without starting a session:
+
+```
+............                        axo@localhost
+            ..,;:ccc,.                            ─────────────────────────────────────
+          ......''';lxO.                          Model      qwen2.5-3b-instruct
+.....''''..........,:ld;                          Provider   llama.cpp · 127.0.0.1:8975
+           .';;;:::;,,.x,                         Context    128.000 token
+      ..'''.            0Xxoc:,.  ...             Tools      60 (semua)
+  ....                ,ONkc;,;cokOdc',.           Session    cli · 0 pesan
+ .                   OMo           ':ddo.         Workspace  /workspace/project
+                    dMc               :OO;        Memory     6 MB / 16 GB
+                    0M.                 .:o.      Uptime     48 menit
+                    ;Wd                           Host       Debian GNU/Linux 13 (trixie) 6.8.0-1055-gke
+                     ;XO,                         CPU        AMD EPYC 9B14 · 4 core
+                       ,d0Odlc;,..
+                           ..',;:cdOOd::,.        ████████████████████████
+                                    .:d;.':;.
+                                       'd,  .'
+                                         ;l   ..
+                                          .o
+                                            c
+                                            .'
+                                             .
+```
+
+| Key | Action |
 |---|---|
-| `GET /` | halaman chat (aset embedded via rust-embed) |
-| `POST /api/chat` | satu turn, SSE: `phase`, `text`, `reasoning`, `tool`, `compacted`, `usage`, `error` |
-| `GET /api/status` | model, sesi, 60 tool, tool berfungsi, uptime |
-| `GET /api/tools` | daftar tool + ketersediaan |
-| `GET/PUT /api/memory` | `MEMORY.md` / `USER.md` |
-| `GET /api/skills`, `GET /api/todos` | indeks skill, rencana kerja |
-| `GET /api/sessions`, `GET /api/sessions/{id}` | daftar & isi percakapan |
-| `POST /api/sessions` | mulai percakapan baru (langsung aktif) |
-| `POST /api/sessions/{id}/activate` | buka percakapan lama |
-| `DELETE /api/sessions/{id}` | hapus percakapan (409 bila sedang aktif) |
-| `POST /api/cancel` | hentikan turn yang sedang berjalan |
+| `Enter` | send the prompt |
+| `Esc` | stop the running turn; quit when nothing is running |
+| `Ctrl-C` | quit, cancelling the running turn first |
+| `PageUp` / `PageDown` | scroll the transcript |
+
+The header needs 108 columns and 34 rows. Below that the UI switches to a
+three-line wordmark so the transcript keeps the space instead. Colour is
+truecolor when `COLORTERM` advertises it, xterm-256 otherwise, and plain text when
+`NO_COLOR` is set or `TERM=dumb`.
+
+Terminal states carry meaning and are never decorative: `Thinking…` while the
+model streams reasoning, a spinner with the tool name while a tool runs, a chip
+afterwards, and the phase label in the footer when idle.
+
+## Web UI
+
+`axo serve` exposes the same agent over HTTP and serves the interface from
+embedded assets, so there is nothing to deploy beside the binary.
+
+| Route | Purpose |
+|---|---|
+| `GET /` | chat interface |
+| `POST /api/chat` | one turn, streamed as SSE: `phase`, `text`, `reasoning`, `tool`, `compacted`, `usage`, `error` |
+| `POST /api/cancel` | stop the running turn |
+| `GET /api/status` | model, session, tool count, uptime |
+| `GET /api/tools` | tool list with availability |
+| `GET /api/models`, `POST /api/models/select` | catalogue, switch model at runtime |
+| `GET /api/sessions`, `GET /api/sessions/{id}` | list and read conversations |
+| `POST /api/sessions`, `POST /api/sessions/{id}/activate` | start or reopen a conversation |
+| `DELETE /api/sessions/{id}` | delete a conversation |
+| `GET /api/memory`, `PUT /api/memory` | `MEMORY.md` and `USER.md` |
+| `GET /api/skills`, `GET /api/todos` | skill index, work plan |
 | `GET /healthz` | liveness |
 
-`/api/*` dijaga token: kirim `Authorization: Bearer $AXO_WEB_TOKEN`, cookie
-`axo_token`, atau buka sekali `http://host:port/?token=...` (browser menyimpannya
-sendiri). `axo serve` menolak bind ke alamat publik tanpa token, karena API ini
-bisa menjalankan perintah shell. Tombol ■ di halaman dan `Esc` di TUI
-menghentikan turn: perintah `terminal` yang sedang jalan ikut dimatikan.
+Every `/api/*` route requires a token: `Authorization: Bearer $AXO_WEB_TOKEN`, the
+`axo_token` cookie, or a single visit to `/?token=...` which stores it. Binding to
+a non-loopback address without a token is refused at start-up, because these
+routes can run shell commands. Switching models rewires the client in place — the
+agent, the media tools, and sub-agents keep running against the new endpoint
+without a restart.
 
-## Isi repo
+## Configuration
 
-| Path | Isi |
+| Variable | Default | Purpose |
+|---|---|---|
+| `AXO_API_KEY` | — | provider key (`OPENAI_API_KEY` is also read) |
+| `AXO_BASE_URL` | `https://api.openai.com/v1` | any OpenAI-compatible endpoint |
+| `AXO_MODEL` | `gpt-4.1-mini` | model id sent to the provider |
+| `AXO_TOOLS` | all enabled | comma list, or `none`, to narrow the catalogue |
+| `AXO_HOME` | `~/.axo` | memory, sessions, todos, cron, skills |
+| `AXO_WORKSPACE` | current directory | root the file tools may touch |
+| `AXO_CONTEXT_WINDOW` | `128000` | budget the agent plans against |
+| `AXO_TIMEOUT_SECS` | `600` | longest silence tolerated from the provider |
+| `AXO_BIND` | `127.0.0.1:8080` | listen address for `serve` |
+| `AXO_WEB_TOKEN` | — | required for non-loopback binds |
+| `AXO_SEARCH_ENDPOINT`, `AXO_SEARCH_API_KEY` | — | search API for `web_search` |
+| `AXO_IMAGE_MODEL` | `gpt-image-1` | model behind `image_generate` |
+| `AXO_TTS_MODEL` | `gpt-4o-mini-tts` | model behind `text_to_speech` |
+| `DISCORD_BOT_TOKEN` | — | unlocks the Discord tools |
+
+Flags mirror the variables (`--model`, `--base-url`, `--tools`, `--workspace`,
+`--home`, `--context-window`). `axo doctor` prints the resolved configuration, the
+effective tool catalogue, and which integrations are armed.
+
+State under `AXO_HOME`:
+
+| Path | Contents |
 |---|---|
-| `crates/axo-core` | loop agen, klien SSE, eksekutor tool, SQLite memori, prompt 3 tier, budget token, kompresi |
-| `crates/axo-core/src/tools/` | 13 modul tool: fs, shell, web, memory, skills, todo, session, cron, kanban, media, messaging, delegate, desktop |
-| `crates/axo-tui` | TUI ratatui + banner Axo half-block beranimasi 5 fase |
-| `crates/axo-web` | server axum + rust-embed, chat SSE, aset web embedded |
-| `crates/axo` | binary `axo` |
-| `spec/axo-contract.json` | 60 skema tool + 10 konstanta prompt (dibekukan; nama upstream ditulis ulang saat dimuat) |
-| `spec/models.json` | katalog model untuk picker (ditimpa `~/.axo/models.json`) |
-| `assets/axo-mascot/` | paket maskot asli (50 berkas) + `PROVENANCE.md` |
-| `assets/web/` | UI web: `index.html`, `app.css`, `app.js`, `companion-avatar.css` |
-| `.github/workflows/ci.yml` | CI: fmt, clippy, test, smoke, artefak rilis |
-| `scripts/build-termux.sh` | build Termux/Chromebook + pengingat setelan |
-| `scripts/dev/mock-llm.py` | model tiruan SSE untuk uji tanpa kunci API |
-| `scripts/dev/local-model.sh` | jalankan llama.cpp lokal sebagai provider sungguhan |
-| `docs/VERIFIKASI-MODEL.md` | hasil uji dengan model sungguhan dan bug yang ditemukan |
-| `scripts/dev/tui-snapshot.py` | render TUI tanpa terminal (pyte) untuk cek banner/transcript |
-| `scripts/dev/soak.sh` | uji rendam: banyak turn + pembatalan, cek RSS bocor |
-| `scripts/dev/smoke-test.sh` | uji gate token, turn, pembatalan, endpoint |
-| `upstream/hermes-agent/` | salinan referensi MIT untuk audit (tidak ikut dibangun) |
-| `docs/` | `AUDIT-FINAL.md`, `TERMUX.md`, `AUDIT-TAHAP1.md`, `INVARIANTS.md`, `ARCHITECTURE.md` |
+| `MEMORY.md`, `USER.md` | durable notes the agent reads and rewrites |
+| `sessions.db` | conversations, summaries, active session, settings |
+| `kanban.db`, `todos.json`, `cron.json` | boards, work plan, schedules |
+| `skills/` | markdown skills, indexed and injected by relevance |
+| `models.json` | optional catalogue override |
 
-## Aturan yang mengikat
+## Models
 
-Baca `docs/INVARIANTS.md` sebelum menyentuh `axo-core`. Ringkasnya: skema JSON
-tool tidak boleh berubah, field protokol (`role`, `tool_calls`, `tool_call_id`)
-tidak boleh diganti nama, teks reasoning prompt tidak boleh dipangkas, memori
-persisten dan kompresi konteks tidak boleh dihapus, dan rebranding hanya berlaku
-di permukaan.
+`spec/models.json` ships inside the binary. `axo models` prints it, the web UI
+offers it as a picker, and `~/.axo/models.json` extends it by group. Each entry
+carries an `id`, a `base_url`, a `context_window`, and an optional `api_key_env`;
+while that variable is empty the row is shown as needing a key, and the refusal
+comes from the provider rather than from the interface. The model in use is always
+listed under a `Dari AXO_MODEL` group, so the picker never hides the active one.
 
-## Status
+Entries also declare a `tools` policy — `true`, `false`, or a list of names — which
+is what keeps a 350M model from receiving a prompt larger than its context.
 
-Selesai dan siap pakai. Angka terukur ada di `docs/AUDIT-FINAL.md`:
+## Tool catalogue
 
-- **60/60 tool** dari kontrak ter-dispatch; **40 berfungsi penuh**, 20 tool khusus
-  sesi desktop menolak dengan alasan spesifik (tidak pernah hasil palsu).
-- Kompresi konteks: ringkasan ditulis model, fallback deterministik, disimpan ke
-  SQLite; budget token memangkas per request tanpa memutus pasangan
-  `tool_calls`/`tool`.
-- TUI: maskot Axo beranimasi per fase (Idle, Thinking, Working, Waiting, Error).
-- Web: 14 endpoint, fase presence real-time lewat SSE, token wajib untuk bind
-  publik, pemilih percakapan dengan riwayat yang dimuat dari SQLite.
-- Turn bisa dihentikan (tombol ■ di Web, `Esc` di TUI); perintah yang sedang
-  jalan ikut dimatikan.
-- **150 uji lulus** (`cargo test --workspace`); CI menjalankan fmt + clippy
-  `-D warnings` + test + smoke test di setiap push.
-- Binary release 6,8 MB, RSS puncak **14 MB** pada 600 turn + 100 pembatalan
-  (`scripts/dev/soak.sh`), kurva mendatar tanpa tren naik.
-- Panduan perangkat: `docs/TERMUX.md`.
+Sixty schemas are frozen into `spec/axo-contract.json`; forty are wired to real
+code and twenty refuse explicitly.
 
-## Lisensi dan atribusi
+| Domain | Tools | Examples |
+|---|---|---|
+| Filesystem | 4 | `read_file`, `write_file`, `patch`, `search_files` |
+| Shell and code | 3 | `terminal`, `process_manage`, `execute_code` |
+| Web and browser | 6 | `web_search`, `web_extract`, `browser_cdp`, `browser_exec` |
+| Memory and planning | 3 | `memory`, `session_search`, `todo_list` |
+| Skills | 3 | `skills_list`, `skill_view`, `skill_manage` |
+| Scheduling | 2 | `cronjob_manage`, `setup_beat` |
+| Kanban | 15 | `kanban_create`, `kanban_block`, `kanban_complete`, `kanban_schedule` |
+| Media | 5 | `image_generate`, `text_to_speech`, `vision_analyze`, `video_generate` |
+| Messaging | 3 | `discord`, `discord_admin`, `react_to_message` |
+| Delegation and config | 3 | `delegate_task`, `manage_catalog`, `manage_connections` |
+| Desktop session | 12 | `computer_use`, `read_terminal`, `focus_pane`, `gui_tour` |
+| Interaction | 1 | `clarify` |
 
-Kode AXO AGENT: MIT. Bagian yang berasal dari Hermes Agent: MIT © 2025 Nous
-Research — lihat `NOTICE` dan `upstream/hermes-agent/LICENSE`. Aset maskot Axo
-milik pemilik proyek, lihat `assets/axo-mascot/PROVENANCE.md`.
+`terminal` runs under an idle timeout rather than a wall-clock cap, so a long build
+survives as long as it keeps producing output. Cancellation propagates: `Esc` in
+the TUI or `■` in the web UI kills the child process group, not just the stream.
+
+## Component map
+
+```
+axo-terminal/
+├── crates/
+│   ├── axo-core/     engine: turn loop, transport, tools, memory, budget
+│   ├── axo-tui/      terminal interface: header, transcript, composer, status
+│   ├── axo-web/      HTTP surface: routes, SSE, embedded assets
+│   └── axo/          binary: CLI, configuration resolution, wiring
+├── spec/             frozen contract and model catalogue
+├── assets/           web interface and mascot package
+├── scripts/          build, dev servers, soak and screenshot tooling
+├── docs/             architecture, invariants, audits, device guide
+└── .github/          CI: fmt, clippy, tests, smoke, release packaging
+```
+
+### `crates/axo-core` — engine
+
+| Module | Responsibility |
+|---|---|
+| `agent.rs` | turn loop: prompt assembly, streaming, tool dispatch, retries, cancellation |
+| `llm.rs` | OpenAI-compatible client, SSE parsing, usage accounting, idle timeout |
+| `message.rs` | wire messages; `tool_calls` and `tool` pairing survives every transformation |
+| `prompt.rs` | three-tier system prompt: identity, workspace facts, tool guidance |
+| `compaction.rs` | context folding: model-written summary, deterministic fallback, single-transaction rewrite |
+| `tokens.rs` | budget planning; prunes whole tool exchanges, never half of one |
+| `memory.rs` | SQLite store for sessions, summaries and settings; `MEMORY.md` and `USER.md` |
+| `contract.rs` | loads the frozen contract, exposes tool schemas and prompt constants |
+| `models.rs` | catalogue loading, override merge, active-model persistence |
+| `presence.rs` | five phases shared by both interfaces |
+| `cancel.rs` | cancellation token shared by the interface, the turn and child processes |
+| `tools/` | 13 modules: `fs`, `shell`, `web`, `memory_tool`, `skills`, `todo`, `session`, `cron`, `kanban`, `media`, `messaging`, `delegate`, `desktop` |
+
+### `crates/axo-tui` — terminal interface
+
+| File | Responsibility |
+|---|---|
+| `app.rs` | event loop, layout, transcript rendering, composer, status bar, key handling |
+| `banner.rs` | static header: dragon art, agent facts panel, colour modes, compact fallback |
+
+### `crates/axo-web` — HTTP surface
+
+| File | Responsibility |
+|---|---|
+| `lib.rs` | axum router, token guard, SSE chat stream, session and model endpoints, asset serving |
+
+### `crates/axo` — binary
+
+| File | Responsibility |
+|---|---|
+| `main.rs` | subcommands (`tui`, `serve`, `run`, `banner`, `doctor`, `models`), flag and environment resolution, client and executor construction |
+
+### Supporting directories
+
+| Path | Contents |
+|---|---|
+| `spec/axo-contract.json` | 60 tool schemas and 10 prompt constants, frozen |
+| `spec/models.json` | model catalogue for the picker |
+| `assets/web/` | `index.html`, `app.css` (1.4k lines), `app.js` (0.8k lines), icons, mascot |
+| `assets/axo-mascot/` | 50-file mascot package with provenance |
+| `scripts/build-termux.sh` | device build plus settings checklist |
+| `scripts/dev/mock-llm.py` | fake SSE provider for tests and demos |
+| `scripts/dev/local-model.sh` | real `llama.cpp` provider |
+| `scripts/dev/smoke-test.sh` | token gate, turn, cancel, endpoints |
+| `scripts/dev/soak.sh` | hundreds of turns and cancellations, RSS curve |
+| `scripts/dev/tui-snapshot.py`, `tui-png.py` | render the TUI without a terminal (pyte + Pillow) |
+| `scripts/dev/banner_preview.py` | design preview for the header, HTML and PNG |
+
+## Architecture
+
+A turn is a loop, not a request.
+
+1. The prompt is assembled from identity, workspace facts, memory files, the
+   active session history, and the enabled tool schemas.
+2. `tokens.rs` plans the budget. If the window does not fit, whole exchanges move
+   out — a `tool_calls` message never loses its matching `tool` result.
+3. The request streams. Reasoning deltas, text deltas, tool-call fragments and
+   usage frames reach the interface as they arrive.
+4. Each tool call runs under the shared cancellation token, and its result returns
+   to the transcript with an explicit success or failure.
+5. Under sustained context pressure, compaction folds the older half into a
+   summary written by the model, falls back to a deterministic summary when the
+   model cannot write one, then commits the note and the tail in one transaction.
+6. The turn ends when the model answers without a tool call, or when the user
+   cancels.
+
+`docs/INVARIANTS.md` states the rules that outlive any refactor: schemas do not
+change shape, protocol field names stay as the provider defines them, reasoning
+prompts are not trimmed, and persistent memory and compaction are never removed.
+
+## Development
+
+```sh
+cargo fmt --all
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace                       # 173 tests
+scripts/dev/mock-llm.py 8971 &               # provider without a key
+scripts/dev/smoke-test.sh ./target/release/axo
+scripts/dev/soak.sh ./target/release/axo 200
+python3 scripts/dev/tui-png.py ./target/release/axo docs/media/tui-idle.png --cols 120 --rows 40
+```
+
+CI runs formatting, clippy with warnings denied, the full test suite, a web smoke
+test, and a pseudo-terminal render check on every push to `main`, then packages
+the release binary.
+
+## Measured results
+
+| Metric | Value |
+|---|---|
+| Tool schemas | 60 dispatched, 40 wired end to end, 20 refuse with a reason |
+| Tests | 173 (`cargo test --workspace`) |
+| Release binary | 6.9 MiB, `opt-level=z`, LTO, strip, `panic=abort` |
+| Idle RSS | 9.7 MB |
+| Peak RSS | 14.3 MB over 200 consecutive turns with compaction active |
+| Web surface | 17 routes, token-guarded, SSE streaming |
+| Cancellation | stream, turn and child process group |
+
+The figures come from `docs/AUDIT-FINAL.md` and were measured on this machine
+rather than estimated; the soak script reproduces the memory curve.
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| `docs/ARCHITECTURE.md` | module boundaries and data flow |
+| `docs/INVARIANTS.md` | rules that must survive every change |
+| `docs/AUDIT-FINAL.md` | what was measured, how, and what it proved |
+| `docs/TERMUX.md` | phone and Chromebook setup, battery and wake-lock notes |
+| `docs/VERIFIKASI-MODEL.md` | real-model runs and the defects they exposed |
+| `docs/AUDIT-TAHAP1.md` | first-stage audit, kept for the record |
+
+## License
+
+MIT. Third-party attributions are recorded in `NOTICE`; reference copies of
+attributed sources live in `upstream/` for audit and are not built. The mascot
+package is documented in `assets/axo-mascot/PROVENANCE.md`.

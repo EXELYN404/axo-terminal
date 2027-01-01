@@ -1,56 +1,69 @@
-//! The AXO AGENT banner: Axo as block art, Claude-Code style.
+//! The AXO AGENT header: Kali-style dragon art with an agent facts panel.
 //!
-//! Axo is a cream plush in a soft pink hood with cat ears, smiling. The art is
-//! a 26x24 pixel grid drawn with half blocks, so one terminal row carries two
-//! pixel rows: soft pink hood (`#FFB6C1`), cream face (`#FFF0E5`), blush and
-//! eyes in the same proportions the web mascot uses.
+//! The layout follows the neofetch convention — art on the left, labelled
+//! values on the right — but every value describes the running agent: the model
+//! behind the session, the provider endpoint, the context budget, the enabled
+//! tools, the session, the workspace, memory, uptime, host and CPU.
+//!
+//! The header is static. It is drawn from a `Facts` value collected at
+//! start-up, so a running turn never changes or hides it; the presence phase is
+//! reported in the status bar instead.
 
-use axo_core::presence::Phase;
-use ratatui::style::{Color, Style};
+use std::path::Path;
+
+use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
 
-/// Soft pink of Axo's hood.
-pub const HOOD_RGB: (u8, u8, u8) = (0xFF, 0xB6, 0xC1);
-/// Cream of Axo's face.
-pub const FACE_RGB: (u8, u8, u8) = (0xFF, 0xF0, 0xE5);
-const HOOD_SHADE_RGB: (u8, u8, u8) = (0xE8, 0xA7, 0xB4);
-const FEATURE_RGB: (u8, u8, u8) = (0x4A, 0x3B, 0x36);
+use axo_core::contract;
 
-/// xterm-256 fallbacks for terminals without truecolor.
-const HOOD_256: u8 = 224;
-const FACE_256: u8 = 230;
-const HOOD_SHADE_256: u8 = 188;
-const FEATURE_256: u8 = 59;
+/// Deep Kali blue at the head of the dragon.
+pub const DRAGON_TOP_RGB: (u8, u8, u8) = (0x3D, 0x63, 0xB8);
+/// The same blue, darker towards the tail.
+pub const DRAGON_LOW_RGB: (u8, u8, u8) = (0x24, 0x3F, 0x86);
 
-pub const ART_WIDTH: u16 = 26;
-pub const ART_HEIGHT: u16 = 12;
+const DRAGON_TOP_256: u8 = 25;
+const DRAGON_LOW_256: u8 = 17;
 
-/// `H` hood, `h` hood shade, `f` face, `F` eyes and mouth, `b` blush, `.` empty.
-const ART: &[&str] = &[
-    "...H..................H...",
-    "..HHH................HHH..",
-    "..HHHH..............HHHH..",
-    "..HHHHH............HHHHH..",
-    ".HHHHHHHHHHHHHHHHHHHHHHHH.",
-    ".HHHHHHHHHHHHHHHHHHHHHHHH.",
-    ".HHHHHHHHHffffffHHHHHHHHH.",
-    "HHHHHHHHffffffffffHHHHHHHH",
-    "HHHHHHHffffffffffffHHHHHHH",
-    "..HHHHffffffffffffffHHHH..",
-    "..HHHffffffffffffffffHHH..",
-    "..HHHffffFFffffFFffffHHH..",
-    ".HHHfffffFFffffFFfffffHHH.",
-    ".HHHfffffFFffffFFfffffHHH.",
-    ".HHHffbbffffffffffbbffHHH.",
-    ".HHHffbbffffffffffbbffHHH.",
-    "..HHHffffffFffFffffffHHH..",
-    "..HHHfffffffFFfffffffHHH..",
-    "..HHHHffffffffffffffHHHH..",
-    "...HHHHffffffffffffHHHH...",
-    "....HHHHffffffffffHHHH....",
-    ".....HHHHHffffffHHHHH.....",
-    "......HHHHHHHHHHHHHH......",
-    "........HHHHHHHHHH........",
+/// Width of the art in terminal cells.
+pub const DRAGON_WIDTH: u16 = 48;
+/// Height of the art in terminal cells.
+pub const DRAGON_HEIGHT: u16 = 21;
+
+/// The Kali dragon as neofetch prints it (MIT, see NOTICE).
+const DRAGON: &[&str] = &[
+    "              ............",
+    "            ..,;:ccc,.",
+    "          ......''';lxO.",
+    ".....''''..........,:ld;",
+    "           .';;;:::;,,.x,",
+    "      ..'''.            0Xxoc:,.  ...",
+    "  ....                ,ONkc;,;cokOdc',.",
+    " .                   OMo           ':ddo.",
+    "                    dMc               :OO;",
+    "                    0M.                 .:o.",
+    "                    ;Wd",
+    "                     ;XO,",
+    "                       ,d0Odlc;,..",
+    "                           ..',;:cdOOd::,.",
+    "                                    .:d;.':;.",
+    "                                       'd,  .'",
+    "                                         ;l   ..",
+    "                                          .o",
+    "                                            c",
+    "                                            .'",
+    "                                             .",
+];
+
+/// Brand colours of the swatch strip.
+pub const SWATCH_RGB: [(u8, u8, u8); 8] = [
+    (0xFF, 0xB6, 0xC1),
+    (0xFF, 0x7F, 0xA6),
+    (0xB4, 0x8C, 0xE8),
+    (0x7C, 0x6B, 0xF5),
+    (0x4E, 0xA8, 0xDE),
+    (0x5C, 0xD6, 0xA9),
+    (0xFF, 0xD1, 0x66),
+    (0xFF, 0xF0, 0xE5),
 ];
 
 /// How much colour the terminal accepts.
@@ -77,206 +90,335 @@ pub fn colour_enabled() -> bool {
     color_mode() != ColorMode::None
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Ink {
-    Hood,
-    HoodShade,
-    Face,
-    Feature,
+/// What the agent is doing right now, as the header prints it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Facts {
+    pub model: String,
+    pub provider: String,
+    pub context: String,
+    pub tools: String,
+    pub session: String,
+    pub workspace: String,
+    pub memory: String,
+    pub uptime: String,
+    pub host: String,
+    pub cpu: String,
 }
 
-fn ink_at(grid: &[Vec<char>], row: usize, col: usize) -> Option<Ink> {
-    match grid.get(row)?.get(col).copied()? {
-        'H' | 'b' => Some(Ink::Hood),
-        'h' => Some(Ink::HoodShade),
-        'f' => Some(Ink::Face),
-        'F' => Some(Ink::Feature),
-        _ => None,
+/// Everything `Facts::collect` needs, so the caller does not pass ten strings.
+pub struct FactsInput<'a> {
+    pub model: &'a str,
+    pub base_url: &'a str,
+    pub context_window: usize,
+    pub enabled_tools: usize,
+    pub session_id: &'a str,
+    pub history_len: usize,
+    pub workspace: &'a Path,
+}
+
+impl Facts {
+    pub fn collect(input: FactsInput<'_>) -> Self {
+        let total_tools = contract().tools.len();
+        let tools = if input.enabled_tools == 0 {
+            format!("{total_tools} (semua)")
+        } else {
+            format!("{} aktif / {}", input.enabled_tools, total_tools)
+        };
+        Self {
+            model: input.model.to_string(),
+            provider: provider_label(input.base_url),
+            context: format!("{} token", thousands(input.context_window)),
+            tools,
+            session: format!("{} · {} pesan", input.session_id, input.history_len),
+            workspace: shorten_home(&input.workspace.display().to_string()),
+            memory: memory_fact(),
+            uptime: host_uptime(),
+            host: host_fact(),
+            cpu: cpu_fact(),
+        }
+    }
+
+    /// The rows of the right-hand panel, in print order.
+    pub fn rows(&self) -> [(&'static str, &str); 10] {
+        [
+            ("Model", &self.model),
+            ("Provider", &self.provider),
+            ("Context", &self.context),
+            ("Tools", &self.tools),
+            ("Session", &self.session),
+            ("Workspace", &self.workspace),
+            ("Memory", &self.memory),
+            ("Uptime", &self.uptime),
+            ("Host", &self.host),
+            ("CPU", &self.cpu),
+        ]
+    }
+
+    /// Fixed values for tests.
+    pub fn sample() -> Self {
+        Self {
+            model: "qwen2.5-3b-instruct".to_string(),
+            provider: "llama.cpp · 127.0.0.1:8975".to_string(),
+            context: "8.192 token".to_string(),
+            tools: "4 aktif / 60".to_string(),
+            session: "tui · 6 pesan".to_string(),
+            workspace: "~".to_string(),
+            memory: "10 MB / 16 GB".to_string(),
+            uptime: "2 jam 14 menit".to_string(),
+            host: "Linux".to_string(),
+            cpu: "cpu · 4 core".to_string(),
+        }
     }
 }
 
-fn paint(ink: Ink, mode: ColorMode) -> Color {
+/// The blue of a dragon row: lighter at the head, deeper at the tail.
+pub fn dragon_ink(row: usize, mode: ColorMode) -> Color {
+    let t = row as f32 / (DRAGON_HEIGHT.saturating_sub(1)).max(1) as f32;
     match mode {
         ColorMode::Truecolor => {
-            let (r, g, b) = match ink {
-                Ink::Hood => HOOD_RGB,
-                Ink::HoodShade => HOOD_SHADE_RGB,
-                Ink::Face => FACE_RGB,
-                Ink::Feature => FEATURE_RGB,
-            };
-            Color::Rgb(r, g, b)
+            let (r0, g0, b0) = DRAGON_TOP_RGB;
+            let (r1, g1, b1) = DRAGON_LOW_RGB;
+            let mix = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t).round() as u8;
+            Color::Rgb(mix(r0, r1), mix(g0, g1), mix(b0, b1))
         }
-        ColorMode::Indexed256 => Color::Indexed(match ink {
-            Ink::Hood => HOOD_256,
-            Ink::HoodShade => HOOD_SHADE_256,
-            Ink::Face => FACE_256,
-            Ink::Feature => FEATURE_256,
+        ColorMode::Indexed256 => Color::Indexed(if t < 0.5 {
+            DRAGON_TOP_256
+        } else {
+            DRAGON_LOW_256
         }),
         ColorMode::None => Color::Reset,
     }
 }
 
-/// A cell where both pixel rows carry the same ink. Without colour the face is
-/// shaded so the plush stays readable on a monochrome terminal.
-fn solid_glyph(ink: Ink, mode: ColorMode) -> char {
-    match (ink, mode) {
-        (Ink::Face, ColorMode::None) => '▓',
-        _ => '█',
+fn paint(rgb: (u8, u8, u8), mode: ColorMode, index: u8) -> Color {
+    match mode {
+        ColorMode::Truecolor => Color::Rgb(rgb.0, rgb.1, rgb.2),
+        ColorMode::Indexed256 => Color::Indexed(index),
+        ColorMode::None => Color::Reset,
     }
 }
 
-/// The base pixel grid, as characters.
-pub fn base_grid() -> Vec<Vec<char>> {
-    ART.iter().map(|row| row.chars().collect()).collect()
+/// The dragon alone, one `Line` per row.
+pub fn art(mode: ColorMode) -> Vec<Line<'static>> {
+    DRAGON
+        .iter()
+        .enumerate()
+        .map(|(row, text)| {
+            Line::from(Span::styled(
+                text.to_string(),
+                Style::default().fg(dragon_ink(row, mode)),
+            ))
+        })
+        .collect()
 }
 
-/// The mascot for one animation frame of a presence phase.
-///
-/// Every phase is a small, deterministic edit of the base plush: eyes move,
-/// close or turn to crosses, and a sweat drop or a question mark appears. The
-/// caller only supplies a frame counter, so the animation is a pure function
-/// that can be tested without a terminal.
-pub fn grid_for(phase: Phase, frame: u64) -> Vec<Vec<char>> {
-    let mut grid = base_grid();
-    let eye_rows = [11usize, 12, 13];
-    let left_eye = [9usize, 10];
-    let right_eye = [15usize, 16];
-    let set = |grid: &mut Vec<Vec<char>>, x: usize, y: usize, ch: char| {
-        if let Some(row) = grid.get_mut(y) {
-            if let Some(cell) = row.get_mut(x) {
-                *cell = ch;
+/// The full static header: dragon on the left, agent facts on the right.
+pub fn header(facts: &Facts, mode: ColorMode) -> Vec<Line<'static>> {
+    let panel = panel(facts, mode);
+    (0..DRAGON_HEIGHT as usize)
+        .map(|row| {
+            // Pad the art to a fixed column so the panel lines up on every row.
+            let padded = format!("{:<width$}", DRAGON[row], width = DRAGON_WIDTH as usize);
+            let mut spans = vec![Span::styled(
+                padded,
+                Style::default().fg(dragon_ink(row, mode)),
+            )];
+            if panel.len() > row {
+                spans.push(Span::raw("  "));
+                spans.extend(panel[row].spans.clone());
             }
-        }
-    };
-    let clear_eyes = |grid: &mut Vec<Vec<char>>| {
-        for y in eye_rows {
-            for x in left_eye.iter().chain(right_eye.iter()) {
-                set(grid, *x, y, 'f');
-            }
-        }
-    };
+            Line::from(spans)
+        })
+        .collect()
+}
 
-    match phase {
-        Phase::Idle => {
-            // A blink every twenty frames: the eyes become a single line.
-            if frame % 20 < 2 {
-                clear_eyes(&mut grid);
-                for y in [12usize] {
-                    for x in left_eye.iter().chain(right_eye.iter()) {
-                        set(&mut grid, *x, y, 'F');
-                    }
-                }
-            }
-        }
-        Phase::Thinking => {
-            // Eyes flick left and right while the model thinks.
-            clear_eyes(&mut grid);
-            let shift = if (frame / 2) % 2 == 0 { 0usize } else { 1 };
-            for y in eye_rows {
-                set(&mut grid, left_eye[0] + shift, y, 'F');
-                set(&mut grid, left_eye[1] - 1 + shift, y, 'F');
-                set(&mut grid, right_eye[0] + shift - 1, y, 'F');
-                set(&mut grid, right_eye[1] - 2 + shift, y, 'F');
-            }
-        }
-        Phase::Working => {
-            // Head down at the laptop, with a sweat drop that falls.
-            clear_eyes(&mut grid);
-            for x in left_eye.iter().chain(right_eye.iter()) {
-                set(&mut grid, *x, 13, 'F');
-            }
-            let drop_row = 8 + (frame % 4) as usize;
-            set(&mut grid, 21, drop_row, 'F');
-            set(&mut grid, 21, drop_row + 1, 'F');
-        }
-        Phase::Waiting => {
-            // A question mark next to a patient maskot.
-            clear_eyes(&mut grid);
-            for y in eye_rows {
-                set(&mut grid, left_eye[0], y, 'F');
-                set(&mut grid, right_eye[1], y, 'F');
-            }
-            for (x, y) in [(21usize, 5usize), (22, 5), (22, 6), (21, 7), (21, 8)] {
-                set(&mut grid, x, y, 'F');
-            }
-            set(&mut grid, 21, 10, 'F');
-        }
-        Phase::Error => {
-            // Crossed eyes and a flat mouth.
-            clear_eyes(&mut grid);
-            for (i, y) in [11usize, 12].into_iter().enumerate() {
-                set(&mut grid, left_eye[0] + i, y, 'F');
-                set(&mut grid, left_eye[1] - i, y, 'F');
-                set(&mut grid, right_eye[0] + i, y, 'F');
-                set(&mut grid, right_eye[1] - i, y, 'F');
-            }
-            for x in 11..=14 {
-                set(&mut grid, x, 17, 'F');
-                set(&mut grid, x, 16, 'f');
-            }
-        }
+fn panel(facts: &Facts, mode: ColorMode) -> Vec<Line<'static>> {
+    let label_width = facts
+        .rows()
+        .iter()
+        .map(|(label, _)| label.chars().count())
+        .max()
+        .unwrap_or(0)
+        + 2;
+    let mut lines = Vec::with_capacity(DRAGON_HEIGHT as usize);
+    lines.push(Line::from(Span::styled(
+        title(),
+        Style::default().fg(Color::White).bold(),
+    )));
+    lines.push(Line::from(Span::styled(
+        "─".repeat(label_width + 26),
+        Style::default().fg(Color::DarkGray),
+    )));
+    for (label, value) in facts.rows() {
+        let pad = " ".repeat(label_width.saturating_sub(label.chars().count()));
+        lines.push(Line::from(vec![
+            Span::styled(label.to_string(), Style::default().fg(Color::White).bold()),
+            Span::raw(pad),
+            Span::styled(value.to_string(), Style::default().fg(Color::White)),
+        ]));
     }
-    grid
-}
-
-/// One animated frame, ready to draw.
-pub fn art_for(phase: Phase, frame: u64, mode: ColorMode) -> Vec<Line<'static>> {
-    render_grid(&grid_for(phase, frame), mode)
-}
-
-/// Renders the mascot as `ART_HEIGHT` lines of half blocks.
-pub fn art_colored(mode: ColorMode) -> Vec<Line<'static>> {
-    render_grid(&base_grid(), mode)
-}
-
-fn render_grid(grid: &[Vec<char>], mode: ColorMode) -> Vec<Line<'static>> {
-    let mut lines = Vec::with_capacity(ART_HEIGHT as usize);
-    for row in (0..grid.len()).step_by(2) {
-        let lower_row = if row + 1 < grid.len() {
-            Some(row + 1)
-        } else {
-            None
-        };
-        let mut spans: Vec<Span<'static>> = Vec::with_capacity(ART_WIDTH as usize);
-        // Merge runs of identical cells so a line is a handful of spans, not 26.
-        let mut run = String::new();
-        let mut run_style: Option<(Color, Option<Color>)> = None;
-
-        for col in 0..ART_WIDTH as usize {
-            let upper = ink_at(grid, row, col);
-            let lower = lower_row.and_then(|r| ink_at(grid, r, col));
-            let (glyph, fg, bg) = match (upper, lower) {
-                (None, None) => (' ', None, None),
-                (Some(upper), None) => ('▀', Some(paint(upper, mode)), None),
-                (None, Some(lower)) => ('▄', Some(paint(lower, mode)), None),
-                (Some(upper), Some(lower)) if upper == lower => {
-                    (solid_glyph(upper, mode), Some(paint(upper, mode)), None)
-                }
-                (Some(upper), Some(lower)) => {
-                    ('▀', Some(paint(upper, mode)), Some(paint(lower, mode)))
-                }
-            };
-
-            let style = (fg.unwrap_or(Color::Reset), bg);
-            if Some(style) != run_style {
-                if let Some((fg, bg)) = run_style {
-                    spans.push(span(std::mem::take(&mut run), fg, bg));
-                }
-                run_style = Some(style);
-            }
-            run.push(glyph);
-        }
-        if let Some((fg, bg)) = run_style {
-            spans.push(span(run, fg, bg));
-        }
-        lines.push(Line::from(spans));
-    }
+    lines.push(Line::default());
+    lines.push(swatch(mode));
     lines
 }
 
-/// The banner as the terminal can show it, in its resting frame.
-pub fn art() -> Vec<Line<'static>> {
-    art_colored(color_mode())
+fn title() -> String {
+    format!("axo@{}", short_host())
+}
+
+fn swatch(mode: ColorMode) -> Line<'static> {
+    let mut spans = Vec::with_capacity(SWATCH_RGB.len());
+    for (i, rgb) in SWATCH_RGB.iter().enumerate() {
+        let colour = paint(*rgb, mode, 210 + i as u8);
+        spans.push(Span::styled("███", Style::default().fg(colour)));
+    }
+    Line::from(spans)
+}
+
+fn short_host() -> String {
+    let host = read("/proc/sys/kernel/hostname");
+    let short = host.split('.').next().unwrap_or("").trim();
+    if short.is_empty() || short.len() > 14 {
+        "localhost".to_string()
+    } else {
+        short.to_string()
+    }
+}
+
+fn provider_label(base_url: &str) -> String {
+    let endpoint = base_url
+        .split("//")
+        .nth(1)
+        .unwrap_or(base_url)
+        .trim_end_matches('/');
+    let endpoint = endpoint.strip_suffix("/v1").unwrap_or(endpoint);
+    let host = endpoint.split('/').next().unwrap_or(endpoint);
+    let name = if host.starts_with("127.0.0.1") || host.starts_with("localhost") {
+        "llama.cpp"
+    } else if host.contains("openrouter.ai") {
+        "OpenRouter"
+    } else if host.contains("api.openai.com") {
+        "OpenAI"
+    } else if host.contains("api.groq.com") {
+        "Groq"
+    } else if host.contains("generativelanguage.googleapis.com") {
+        "Google"
+    } else if host.contains("api.deepseek.com") {
+        "DeepSeek"
+    } else if host.contains("openai.azure.com") {
+        "Azure OpenAI"
+    } else {
+        host
+    };
+    if name == host {
+        name.to_string()
+    } else {
+        format!("{name} · {host}")
+    }
+}
+
+fn memory_fact() -> String {
+    let rss = read("/proc/self/status")
+        .lines()
+        .find(|line| line.starts_with("VmRSS:"))
+        .and_then(|line| line.split_whitespace().nth(1)?.parse::<u64>().ok())
+        .map(|kb| kb / 1024)
+        .unwrap_or(0);
+    let total = read("/proc/meminfo")
+        .lines()
+        .find(|line| line.starts_with("MemTotal:"))
+        .and_then(|line| line.split_whitespace().nth(1)?.parse::<u64>().ok())
+        .map(|kb| (kb as f64 / 1024.0 / 1024.0).round() as u64)
+        .unwrap_or(0);
+    format!("{rss} MB / {total} GB")
+}
+
+fn host_uptime() -> String {
+    let secs = read("/proc/uptime")
+        .split_whitespace()
+        .next()
+        .and_then(|value| value.parse::<f64>().ok())
+        .unwrap_or(0.0) as u64;
+    span_minutes(secs / 60)
+}
+
+fn span_minutes(mins: u64) -> String {
+    let days = mins / 1440;
+    let hours = (mins % 1440) / 60;
+    let minutes = mins % 60;
+    let mut parts = Vec::with_capacity(3);
+    if days > 0 {
+        parts.push(format!("{days} hari"));
+    }
+    if hours > 0 {
+        parts.push(format!("{hours} jam"));
+    }
+    parts.push(format!("{minutes} menit"));
+    parts.join(" ")
+}
+
+fn host_fact() -> String {
+    let pretty = read("/etc/os-release")
+        .lines()
+        .find(|line| line.starts_with("PRETTY_NAME="))
+        .map(|line| line.split_once('=').map(|(_, value)| value).unwrap_or(""))
+        .map(|value| value.trim_matches('"').to_string())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| std::env::consts::OS.to_string());
+    let kernel = read("/proc/sys/kernel/osrelease");
+    if kernel.is_empty() {
+        pretty
+    } else {
+        format!("{pretty} {kernel}")
+    }
+}
+
+fn cpu_fact() -> String {
+    let name = read("/proc/cpuinfo")
+        .lines()
+        .find(|line| line.starts_with("model name"))
+        .and_then(|line| line.split_once(':'))
+        .map(|(_, value)| value.trim().to_string())
+        .map(|value| {
+            let cleaned = value
+                .replace("(R)", "")
+                .replace("(TM)", "")
+                .replace(" CPU", "")
+                .replace(" Processor", "");
+            cleaned.split_whitespace().collect::<Vec<_>>().join(" ")
+        })
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "cpu".to_string());
+    let cores = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1);
+    format!("{name} · {cores} core")
+}
+
+fn shorten_home(path: &str) -> String {
+    let home = std::env::var("HOME").unwrap_or_default();
+    if !home.is_empty() && path.starts_with(&home) {
+        return format!("~{}", &path[home.len()..]);
+    }
+    path.to_string()
+}
+
+fn thousands(value: usize) -> String {
+    let digits = value.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (i, ch) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push('.');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+fn read(path: &str) -> String {
+    std::fs::read_to_string(path)
+        .map(|text| text.trim().to_string())
+        .unwrap_or_default()
 }
 
 /// A spinner for the status bar, one glyph per frame.
@@ -285,30 +427,26 @@ pub fn spinner(frame: u64) -> char {
     FRAMES[(frame as usize) % FRAMES.len()]
 }
 
-fn span(text: String, fg: Color, bg: Option<Color>) -> Span<'static> {
-    let mut style = Style::default().fg(fg);
-    if let Some(bg) = bg {
-        style = style.bg(bg);
-    }
-    Span::styled(text, style)
-}
-
-/// A one-line mark for terminals too narrow for the art.
+/// A one-line mark for terminals too narrow or too short for the art.
 pub fn compact(wordmark: &str) -> Line<'static> {
     let accent = if colour_enabled() {
-        paint(Ink::Hood, color_mode())
+        dragon_ink(0, color_mode())
     } else {
         Color::Reset
     };
     Line::from(vec![
         Span::styled("▐█▛ ", Style::default().fg(accent)),
-        Span::styled(wordmark.to_string(), Style::default().fg(accent)),
+        Span::styled(
+            wordmark.to_string(),
+            Style::default().fg(Color::White).bold(),
+        ),
     ])
 }
 
-/// The art with styling discarded, for logs, tests and `axo banner` piped to a file.
-pub fn plain() -> String {
-    art_colored(ColorMode::None)
+/// The header with styling discarded, for logs, tests and `axo banner` piped to
+/// a file.
+pub fn plain(facts: &Facts) -> String {
+    header(facts, ColorMode::None)
         .iter()
         .map(|line| {
             line.spans
@@ -324,149 +462,97 @@ pub fn plain() -> String {
 mod tests {
     use super::*;
 
-    fn text_of(mode: ColorMode) -> Vec<String> {
-        art_colored(mode)
+    fn text_of(lines: &[Line<'static>]) -> Vec<String> {
+        lines
             .iter()
-            .map(|line| {
-                line.spans
-                    .iter()
-                    .map(|s| s.content.as_ref())
-                    .collect::<String>()
-            })
+            .map(|line| line.spans.iter().map(|s| s.content.as_ref()).collect())
             .collect()
     }
 
-    fn cells(ch: char) -> usize {
-        ART.iter()
-            .map(|row| row.chars().filter(|c| *c == ch).count())
-            .sum()
-    }
-
     #[test]
-    fn every_art_row_has_the_same_width() {
-        for (i, row) in ART.iter().enumerate() {
-            assert_eq!(
-                row.len(),
-                ART_WIDTH as usize,
-                "row {i} is {}/{}",
-                row.len(),
-                ART_WIDTH
+    fn the_dragon_keeps_its_shape() {
+        for (i, row) in DRAGON.iter().enumerate() {
+            assert!(
+                row.chars().count() <= DRAGON_WIDTH as usize,
+                "row {i} is wider than the art"
             );
         }
+        assert_eq!(DRAGON.len(), DRAGON_HEIGHT as usize);
+        assert!(DRAGON[3].contains(",:ld;"), "the head keeps its shape");
+        assert!(DRAGON[7].contains("OMo"), "the neck keeps its shape");
     }
 
     #[test]
-    fn art_covers_two_pixel_rows_per_line() {
-        assert_eq!(ART.len(), (ART_HEIGHT as usize) * 2);
-        assert_eq!(text_of(ColorMode::Truecolor).len(), ART_HEIGHT as usize);
+    fn the_art_is_dark_blue_and_gets_deeper() {
+        let (r, g, b) = DRAGON_TOP_RGB;
+        assert!(b > g && g > r, "the head is blue, not grey");
+        assert!(b < 0xC0, "the head stays dark, not pastel");
+        let top = match dragon_ink(0, ColorMode::Truecolor) {
+            Color::Rgb(r, g, b) => (r, g, b),
+            other => panic!("expected rgb, got {other:?}"),
+        };
+        let tail = match dragon_ink(DRAGON_HEIGHT as usize - 1, ColorMode::Truecolor) {
+            Color::Rgb(r, g, b) => (r, g, b),
+            other => panic!("expected rgb, got {other:?}"),
+        };
+        assert!(tail.0 <= top.0 && tail.1 <= top.1 && tail.2 <= top.2);
     }
 
     #[test]
-    fn palette_is_axo_pink_and_cream() {
-        assert_eq!(HOOD_RGB, (0xFF, 0xB6, 0xC1));
-        assert_eq!(FACE_RGB, (0xFF, 0xF0, 0xE5));
-    }
-
-    #[test]
-    fn plush_has_ears_eyes_blush_and_a_smile() {
-        assert!(ART[0].matches('H').count() >= 2, "two ear tips");
-        assert!(
-            ART[3].matches('H').count() > ART[0].matches('H').count(),
-            "ears widen downwards"
-        );
-        assert_eq!(cells('b'), 8, "four blush pixels per cheek");
-        assert_eq!(cells('F'), 16, "two 2x3 eyes and a four-pixel smile");
-        let total = ART_WIDTH as usize * ART.len();
-        let face = cells('f');
-        let hood = cells('H');
-        assert!(
-            face * 100 / total >= 30,
-            "the cream face must stay the subject"
-        );
-        assert!(hood > face, "the hood rims the face");
-    }
-
-    #[test]
-    fn plush_is_left_right_symmetric() {
-        for (i, row) in ART.iter().enumerate() {
-            let chars: Vec<char> = row.chars().collect();
-            let mirrored: String = chars.iter().rev().collect();
-            assert_eq!(row, &mirrored, "row {i} is not symmetric");
-        }
-    }
-
-    #[test]
-    fn rendered_lines_use_block_glyphs_only() {
-        for line in text_of(ColorMode::Truecolor) {
-            assert_eq!(line.chars().count(), ART_WIDTH as usize);
-            assert!(line.chars().all(|c| matches!(c, ' ' | '▀' | '▄' | '█')));
-        }
-    }
-
-    #[test]
-    fn monochrome_keeps_the_face_readable() {
-        let plain = text_of(ColorMode::None);
-        let face_cells: usize = plain.iter().map(|l| l.matches('▓').count()).sum();
-        assert!(
-            face_cells > 20,
-            "the face needs a distinct glyph without colour"
-        );
-        assert!(
-            plain.iter().any(|l| l.contains('█')),
-            "the hood stays solid"
-        );
-    }
-
-    #[test]
-    fn every_phase_has_its_own_face() {
-        let idle = grid_for(Phase::Idle, 4);
-        let thinking = grid_for(Phase::Thinking, 4);
-        let working = grid_for(Phase::Working, 4);
-        let waiting = grid_for(Phase::Waiting, 4);
-        let error = grid_for(Phase::Error, 4);
-        for (a, b) in [
-            (&idle, &thinking),
-            (&idle, &working),
-            (&idle, &waiting),
-            (&idle, &error),
+    fn the_panel_names_every_agent_fact() {
+        let text = text_of(&panel(&Facts::sample(), ColorMode::Truecolor)).join("\n");
+        for label in [
+            "Model",
+            "Provider",
+            "Context",
+            "Tools",
+            "Session",
+            "Workspace",
+            "Memory",
+            "Uptime",
+            "Host",
+            "CPU",
         ] {
-            assert_ne!(a, b, "phases must not render the same mascot");
+            assert!(text.contains(label), "the panel must show {label}");
         }
-        // The error face is crossed eyes: no 2x3 solid block remains.
-        let solid_eye = error[11][9] == 'F' && error[12][9] == 'F' && error[13][9] == 'F';
-        assert!(!solid_eye, "error eyes are crosses, not blocks");
+        assert!(text.contains("axo@"), "the panel is titled like neofetch");
     }
 
     #[test]
-    fn idle_blinks_and_working_sweats() {
-        let open = grid_for(Phase::Idle, 5);
-        let blink = grid_for(Phase::Idle, 0);
-        assert_ne!(open, blink, "a blink must be visible");
-
-        let drop_high = grid_for(Phase::Working, 0);
-        let drop_low = grid_for(Phase::Working, 2);
-        assert_ne!(drop_high, drop_low, "the sweat drop must move");
+    fn the_header_pairs_every_art_row_with_a_panel_row() {
+        let lines = header(&Facts::sample(), ColorMode::Truecolor);
+        assert_eq!(lines.len(), DRAGON_HEIGHT as usize);
+        let first = text_of(&lines).remove(0);
+        assert!(first.starts_with("              ...."));
+        assert!(first.contains("axo@"));
     }
 
     #[test]
-    fn animation_keeps_the_plush_inside_its_grid() {
-        for phase in [
-            Phase::Idle,
-            Phase::Thinking,
-            Phase::Working,
-            Phase::Waiting,
-            Phase::Error,
-        ] {
-            for frame in 0..24 {
-                let grid = grid_for(phase, frame);
-                assert_eq!(grid.len(), ART.len());
-                for row in &grid {
-                    assert_eq!(row.len(), ART_WIDTH as usize);
-                }
-                let lines = art_for(phase, frame, ColorMode::Truecolor);
-                assert_eq!(lines.len(), ART_HEIGHT as usize);
-            }
-        }
+    fn the_header_is_static() {
+        let facts = Facts::sample();
+        let once = text_of(&header(&facts, ColorMode::Truecolor));
+        let twice = text_of(&header(&facts, ColorMode::Truecolor));
+        assert_eq!(once, twice, "drawing the header twice must not differ");
+        assert!(
+            once.iter().all(|line| !line.contains('▀')),
+            "no mascot frames in the header"
+        );
+    }
+
+    #[test]
+    fn monochrome_still_carries_the_text() {
+        let plain = plain(&Facts::sample());
+        assert!(plain.contains("Model"));
+        assert!(plain.contains("qwen2.5-3b-instruct"));
+        assert!(!plain.contains('\u{1b}'));
+    }
+
+    #[test]
+    fn the_swatch_keeps_eight_brand_colours() {
+        let line = swatch(ColorMode::Truecolor);
+        let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
+        assert_eq!(text.chars().count(), SWATCH_RGB.len() * 3);
+        assert_eq!(line.spans.len(), SWATCH_RGB.len());
     }
 
     #[test]
@@ -482,5 +568,56 @@ mod tests {
         let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
         assert!(text.chars().count() < 20);
         assert!(text.contains("AXO AGENT"));
+    }
+
+    #[test]
+    fn provider_names_the_endpoint() {
+        assert_eq!(
+            provider_label("http://127.0.0.1:8975/v1"),
+            "llama.cpp · 127.0.0.1:8975"
+        );
+        assert_eq!(
+            provider_label("https://openrouter.ai/api/v1"),
+            "OpenRouter · openrouter.ai"
+        );
+        assert_eq!(
+            provider_label("https://api.groq.com/openai/v1"),
+            "Groq · api.groq.com"
+        );
+    }
+
+    #[test]
+    fn numbers_read_like_indonesian() {
+        assert_eq!(thousands(8192), "8.192");
+        assert_eq!(thousands(512), "512");
+        assert_eq!(thousands(1_048_576), "1.048.576");
+    }
+
+    #[test]
+    fn durations_read_short() {
+        assert_eq!(span_minutes(0), "0 menit");
+        assert_eq!(span_minutes(74), "1 jam 14 menit");
+        assert_eq!(span_minutes(1500), "1 hari 1 jam 0 menit");
+    }
+
+    #[test]
+    fn facts_collect_from_the_running_machine() {
+        let facts = Facts::collect(FactsInput {
+            model: "test-model",
+            base_url: "http://127.0.0.1:8080/v1",
+            context_window: 4096,
+            enabled_tools: 3,
+            session_id: "tui",
+            history_len: 2,
+            workspace: Path::new("/tmp"),
+        });
+        assert_eq!(facts.model, "test-model");
+        assert!(facts.provider.starts_with("llama.cpp"));
+        assert_eq!(facts.context, "4.096 token");
+        assert!(facts.tools.contains("3 aktif /"));
+        assert_eq!(facts.session, "tui · 2 pesan");
+        assert!(facts.memory.ends_with("GB"));
+        assert!(!facts.host.is_empty());
+        assert!(facts.cpu.ends_with("core"));
     }
 }

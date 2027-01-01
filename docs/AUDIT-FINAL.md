@@ -11,9 +11,9 @@ Setiap angka di bawah diukur di mesin ini, bukan perkiraan.
 | Tool contract | 60/60 ter-dispatch, 40 berfungsi penuh, 20 menolak dengan alasan spesifik |
 | Kompresi konteks | ringkasan ditulis model + fallback deterministik, disimpan ke SQLite |
 | Budget token | estimasi 4 karakter/token, pemangkasan per request, tidak memotong pasangan `tool_calls`/`tool` |
-| TUI | maskot 5 fase beranimasi, spinner, label presence |
-| Web | 10 endpoint, 5 fase presence real-time lewat SSE |
-| Uji | **150 lulus** (111 core, 20 TUI, 19 web) |
+| TUI | header statis (naga + 10 fakta agen), spinner + label presence di status bar |
+| Web | 17 route, 5 fase presence real-time lewat SSE |
+| Uji | **173 lulus** (114 core, 8 SSE, 21 TUI, 30 web) |
 | Binary release | 6,8 MB, `opt-level=z`, LTO, `strip`, `panic=abort` |
 | RSS | diam 9,7 MB; puncak **14,3 MB** pada 200 turn berturut-turut dengan kompresi aktif |
 | Keamanan web | `/api/*` dijaga token; bind publik tanpa token ditolak saat start |
@@ -128,16 +128,18 @@ kanban, media, delegasi dan penolakan desktop. Aturannya:
 
 ## 3. TUI
 
-- `banner::grid_for(phase, frame)` adalah fungsi murni 26×24: kedip (Idle),
-  mata bergeser (Thinking), mata menunduk + titik keringat jatuh (Working),
-  tanda tanya (Waiting), mata silang + mulut datar (Error).
-- `app.rs` menambah `frame` yang maju tiap 250 ms; header memakai
-  `banner::art_for(phase, frame)`, status bar memakai `banner::spinner(frame)`
-  dan label fase dari `presence::Phase::label()`.
+- `banner::header(facts, mode)` adalah fungsi murni: naga Kali 48×21 sel di kiri,
+  panel 10 fakta agen di kanan (model, provider, context, tools, session,
+  workspace, memory, uptime, host, CPU). Hasilnya identik setiap kali dipanggil —
+  header tidak beranimasi dan tidak hilang saat turn berjalan.
+- `banner::Facts::collect` mengambil snapshot sekali saat start-up; `app.rs`
+  menyimpannya di `Ui`, jadi fase (Thinking/Working/…) hanya muncul di status bar
+  lewat `banner::spinner(frame)` dan `presence::Phase::label()`.
+- Header butuh 108 kolom × 34 baris; di bawah itu UI memakai wordmark 3 baris.
 - Tata letak (header/transkrip/composer/status), navigasi, dan perilaku tombol
   tidak berubah dari Tahap 1.
-- Uji: `every_phase_has_its_own_face`, `idle_blinks_and_working_sweats`,
-  `animation_keeps_the_plush_inside_its_grid`, `the_spinner_cycles`,
+- Uji: `the_header_is_static`, `the_panel_names_every_agent_fact`,
+  `the_art_is_dark_blue_and_gets_deeper`, `the_spinner_cycles`,
   `the_mascot_frame_advances_with_the_tick`.
 
 ## 4. Web
@@ -169,7 +171,7 @@ halaman dengan maskot, label fase, dan catatan pemakaian token.
 
 | Metrik | Nilai |
 |---|---|
-| `cargo test` | 150 lulus, 0 gagal |
+| `cargo test` | 173 lulus, 0 gagal |
 | Binary release | 6,8 MB (strip + LTO) |
 | RSS diam (server, tanpa turn) | 9,7 MB |
 | RSS puncak (200 turn, `AXO_CONTEXT_WINDOW=3000`) | **14,3 MB** |

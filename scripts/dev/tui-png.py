@@ -42,11 +42,49 @@ PALETTE = {
 }
 
 
+def xterm_rgb(index: int) -> str:
+    """The standard xterm-256 palette, so 256-colour output stays coloured."""
+    base = [
+        (0x00, 0x00, 0x00), (0x80, 0x00, 0x00), (0x00, 0x80, 0x00), (0x80, 0x80, 0x00),
+        (0x00, 0x00, 0x80), (0x80, 0x00, 0x80), (0x00, 0x80, 0x80), (0xc0, 0xc0, 0xc0),
+        (0x80, 0x80, 0x80), (0xff, 0x00, 0x00), (0x00, 0xff, 0x00), (0xff, 0xff, 0x00),
+        (0x00, 0x00, 0xff), (0xff, 0x00, 0xff), (0x00, 0xff, 0xff), (0xff, 0xff, 0xff),
+    ]
+    if index < 16:
+        r, g, b = base[index]
+    elif index < 232:
+        steps = [0, 0x5F, 0x87, 0xAF, 0xD7, 0xFF]
+        n = index - 16
+        r, g, b = steps[n // 36], steps[(n % 36) // 6], steps[n % 6]
+    else:
+        level = 8 + (index - 232) * 10
+        r = g = b = level
+    return f"#{r:02x}{g:02x}{b:02x}"
+
+
+def resolve(colour, fallback: str) -> str:
+    if colour in (None, "default"):
+        return fallback
+    if colour in PALETTE:
+        return PALETTE[colour][0]
+    # pyte hands back indexed and truecolor cells as bare hex, e.g. "5f87d7".
+    text = str(colour).lstrip("#")
+    if len(text) == 6:
+        try:
+            int(text, 16)
+        except ValueError:
+            return fallback
+        return f"#{text.lower()}"
+    try:
+        return xterm_rgb(int(text))
+    except (TypeError, ValueError):
+        return fallback
+
+
 def cell_colors(cell) -> tuple[str, str]:
-    fg = cell.fg if cell.fg not in (None, "default") else "default"
-    bg = cell.bg if cell.bg not in (None, "default") else "default"
-    fgc = PALETTE.get(fg, PALETTE["default"])[0]
-    bgc = PALETTE.get(bg, (None, PALETTE["default"][1]))[1] if bg == "default" else PALETTE.get(bg, ("#e6ded8", "#140a10"))[0]
+    background = PALETTE["default"][1]
+    fgc = resolve(cell.fg, PALETTE["default"][0])
+    bgc = resolve(cell.bg, background)
     if cell.reverse:
         fgc, bgc = bgc, fgc
     return fgc, bgc
@@ -58,6 +96,8 @@ def run(binary: str, send: str | None, cols: int, rows: int, settle: float, wait
     child, fd = pty.fork()
     if child == 0:
         os.environ["TERM"] = "xterm-256color"
+        # Truecolor is what the app uses on modern terminals; capture that path.
+        os.environ["COLORTERM"] = "truecolor"
         os.environ.setdefault("COLUMNS", str(cols))
         os.environ.setdefault("LINES", str(rows))
         os.execv(binary, [binary, "tui"])

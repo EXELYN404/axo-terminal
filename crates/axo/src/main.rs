@@ -192,13 +192,20 @@ fn client(resolved: &Resolved) -> anyhow::Result<Arc<LlmClient>> {
     Ok(Arc::new(LlmClient::new(config)?))
 }
 
-fn print_banner() {
-    for line in axo_tui::banner::art() {
-        let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
-        println!("{text}");
-    }
+fn print_banner(resolved: &Resolved) {
+    use axo_tui::banner::{Facts, FactsInput};
+
+    let facts = Facts::collect(FactsInput {
+        model: &resolved.model,
+        base_url: &resolved.base_url,
+        context_window: resolved.context_window,
+        enabled_tools: resolved.enabled_tools.len(),
+        session_id: "cli",
+        history_len: 0,
+        workspace: &resolved.workspace,
+    });
+    println!("{}", axo_tui::banner::plain(&facts));
     println!();
-    println!("  AXO AGENT · terminal agent · lokal");
 }
 
 #[tokio::main]
@@ -216,7 +223,7 @@ async fn main() -> anyhow::Result<()> {
 
     match cli.command.unwrap_or(Command::Tui) {
         Command::Banner => {
-            print_banner();
+            print_banner(&resolved);
             Ok(())
         }
         Command::Doctor => {
@@ -270,6 +277,7 @@ async fn main() -> anyhow::Result<()> {
             let client = client(&resolved)?;
             let options = axo_tui::TuiOptions {
                 model: resolved.model.clone(),
+                base_url: resolved.base_url.clone(),
                 workspace: resolved.workspace.clone(),
                 home: resolved.home.clone(),
                 session_id: "cli".to_string(),
@@ -297,6 +305,7 @@ async fn main() -> anyhow::Result<()> {
             let client = client(&resolved)?;
             let options = axo_tui::TuiOptions {
                 model: resolved.model.clone(),
+                base_url: resolved.base_url.clone(),
                 workspace: resolved.workspace.clone(),
                 home: resolved.home.clone(),
                 session_id: "tui".to_string(),

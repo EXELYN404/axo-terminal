@@ -80,15 +80,17 @@ struct Ui {
     input: String,
     phase: Phase,
     model: String,
+    /// Fixed at start-up: the header never changes while a turn runs.
+    facts: banner::Facts,
     tool_notes: Vec<String>,
     quit: bool,
     scroll_from_bottom: u16,
-    /// Animation frame, advanced by the event loop's tick.
+    /// Frame counter behind the status bar spinner.
     frame: u64,
 }
 
 impl Ui {
-    fn new(model: String) -> Self {
+    fn new(model: String, facts: banner::Facts) -> Self {
         Self {
             entries: vec![Entry::Assistant(
                 "Halo, saya AXO AGENT. Siap membantu di terminal ini.".to_string(),
@@ -96,6 +98,7 @@ impl Ui {
             input: String::new(),
             phase: Phase::Idle,
             model,
+            facts,
             tool_notes: Vec::new(),
             quit: false,
             scroll_from_bottom: 0,
@@ -103,7 +106,7 @@ impl Ui {
         }
     }
 
-    /// One animation tick: the mascot redraws its face from the new frame.
+    /// One tick: only the spinner moves, the header stays as it is.
     fn tick(&mut self) {
         self.frame = self.frame.wrapping_add(1);
     }
@@ -191,8 +194,8 @@ impl Ui {
 
     fn draw(&mut self, frame: &mut Frame<'_>) {
         let area = frame.area();
-        let wide = area.width >= banner::ART_WIDTH + 44;
-        let header_height = if wide { banner::ART_HEIGHT + 1 } else { 3 };
+        let wide = area.width >= banner::DRAGON_WIDTH + 46 && area.height >= 34;
+        let header_height = if wide { banner::DRAGON_HEIGHT } else { 3 };
         let chunks = Layout::vertical([
             Constraint::Length(header_height),
             Constraint::Min(5),
@@ -215,38 +218,14 @@ impl Ui {
         frame.render_widget(block, area);
 
         if wide {
-            let lines = banner::art_for(self.phase, self.frame, banner::color_mode());
-            let mut text: Vec<Line<'static>> = Vec::with_capacity(lines.len());
-            let presence = if self.phase == Phase::Idle {
-                "idle · menunggu pesan".to_string()
-            } else {
-                self.phase.label().to_string()
-            };
-            let title = [
-                Line::from(Span::styled(
-                    "AXO AGENT",
-                    Style::default().fg(Color::Rgb(0xFF, 0xB6, 0xC1)).bold(),
-                )),
-                Line::from(Span::styled(
-                    "terminal agent · lokal",
-                    Style::default().fg(Color::Gray),
-                )),
-                Line::from(Span::styled(presence, Style::default().fg(Color::DarkGray))),
-            ];
-            for (i, art_line) in lines.into_iter().enumerate() {
-                let mut spans = vec![Span::raw("  ")];
-                spans.extend(art_line.spans);
-                spans.push(Span::raw("   "));
-                if let Some(line) = title.get(i) {
-                    spans.extend(line.spans.clone());
-                }
-                text.push(Line::from(spans));
-            }
-            frame.render_widget(Paragraph::new(text), inner);
+            frame.render_widget(
+                Paragraph::new(banner::header(&self.facts, banner::color_mode())),
+                inner,
+            );
         } else {
             let mut text = vec![banner::compact("AXO AGENT")];
             text.push(Line::from(Span::styled(
-                "terminal agent · lokal",
+                self.facts.model.clone(),
                 Style::default().fg(Color::Gray),
             )));
             text.push(Line::from(Span::styled(
@@ -386,6 +365,7 @@ impl Ui {
 
 pub struct TuiOptions {
     pub model: String,
+    pub base_url: String,
     pub workspace: std::path::PathBuf,
     pub home: std::path::PathBuf,
     pub session_id: String,
@@ -417,6 +397,17 @@ pub async fn run<B: ChatBackend + 'static>(
         config,
     );
     agent.hydrate()?;
+
+    // Collected once: the header is a snapshot of the agent at start-up.
+    let facts = banner::Facts::collect(banner::FactsInput {
+        model: &options.model,
+        base_url: &options.base_url,
+        context_window: options.context_window,
+        enabled_tools: options.enabled_tools.len(),
+        session_id: &options.session_id,
+        history_len: agent.history_len(),
+        workspace: &options.workspace,
+    });
 
     let (input_tx, mut input_rx) = mpsc::unbounded_channel::<String>();
     let (event_tx, mut event_rx) = mpsc::unbounded_channel::<UiEvent>();
@@ -451,7 +442,7 @@ pub async fn run<B: ChatBackend + 'static>(
     let mut terminal = Terminal::new(CrosstermBackend::new(stdout))?;
     terminal.clear()?;
 
-    let mut ui = Ui::new(model_label);
+    let mut ui = Ui::new(model_label, facts);
     let tick = Duration::from_millis(50);
     let animation_tick = Duration::from_millis(250);
     let mut last_draw = Instant::now();
@@ -521,22 +512,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_mascot_frame_advances_with_the_tick() {
-        let mut ui = Ui::new("model".into());
+    fn only_the_spinner_moves_with_the_tick() {
+        let mut ui = Ui::new("model".into(), banner::Facts::sample());
         assert_eq!(ui.frame, 0);
+        let facts = ui.facts.clone();
         ui.tick();
         ui.tick();
         assert_eq!(ui.frame, 2);
+        assert_ne!(banner::spinner(0), banner::spinner(2));
         ui.phase = Phase::Working;
-        let before = banner::grid_for(ui.phase, ui.frame);
-        ui.tick();
-        let after = banner::grid_for(ui.phase, ui.frame);
-        assert_ne!(before, after);
+        assert_eq!(ui.facts, facts, "a running turn must not touch the header");
     }
 
     #[test]
     fn streamed_text_extends_the_current_answer() {
-        let mut ui = Ui::new("model".into());
+        let mut ui = Ui::new("model".into(), banner::Facts::sample());
         ui.phase = Phase::Working;
         ui.entries.push(Entry::Assistant(String::new()));
         ui.apply(UiEvent::Text("Halo".into()));
@@ -549,7 +539,7 @@ mod tests {
 
     #[test]
     fn esc_cancels_a_running_turn_instead_of_quitting() {
-        let mut ui = Ui::new("model".into());
+        let mut ui = Ui::new("model".into(), banner::Facts::sample());
         ui.phase = Phase::Working;
         assert_eq!(
             ui.on_key(KeyCode::Esc, KeyModifiers::NONE),
@@ -564,7 +554,7 @@ mod tests {
 
     #[test]
     fn esc_quits_when_the_prompt_is_idle() {
-        let ui = Ui::new("model".into());
+        let ui = Ui::new("model".into(), banner::Facts::sample());
         assert_eq!(ui.on_key(KeyCode::Esc, KeyModifiers::NONE), KeyAction::Quit);
         assert_eq!(
             ui.on_key(KeyCode::Char('c'), KeyModifiers::CONTROL),
@@ -574,7 +564,7 @@ mod tests {
 
     #[test]
     fn a_cancelled_turn_rests_the_mascot() {
-        let mut ui = Ui::new("model".into());
+        let mut ui = Ui::new("model".into(), banner::Facts::sample());
         ui.phase = Phase::Working;
         ui.entries.push(Entry::Assistant(String::new()));
         ui.apply(UiEvent::Cancelled);
@@ -588,7 +578,7 @@ mod tests {
     #[test]
     fn empty_submission_is_ignored() {
         let (tx, mut rx) = mpsc::unbounded_channel();
-        let mut ui = Ui::new("model".into());
+        let mut ui = Ui::new("model".into(), banner::Facts::sample());
         ui.input = "   ".into();
         assert!(!ui.submit(&tx));
         assert!(rx.try_recv().is_err());
@@ -597,7 +587,7 @@ mod tests {
     #[test]
     fn busy_turn_refuses_a_second_prompt() {
         let (tx, _rx) = mpsc::unbounded_channel();
-        let mut ui = Ui::new("model".into());
+        let mut ui = Ui::new("model".into(), banner::Facts::sample());
         ui.phase = Phase::Working;
         ui.input = "lagi".into();
         assert!(!ui.submit(&tx));
@@ -606,7 +596,7 @@ mod tests {
     #[test]
     fn submission_echoes_then_waits() {
         let (tx, mut rx) = mpsc::unbounded_channel();
-        let mut ui = Ui::new("model".into());
+        let mut ui = Ui::new("model".into(), banner::Facts::sample());
         ui.input = "halo".into();
         assert!(ui.submit(&tx));
         assert_eq!(rx.try_recv().unwrap(), "halo");
