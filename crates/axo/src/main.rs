@@ -40,6 +40,12 @@ struct Cli {
     #[arg(long, global = true, env = "AXO_CONTEXT_WINDOW", default_value_t = axo_core::DEFAULT_CONTEXT_WINDOW)]
     context_window: usize,
 
+    /// Comma-separated tool allowlist (default: every tool in the contract).
+    /// The 60 schemas cost ~30k prompt tokens, so a small model on a slow CPU
+    /// cannot prefill them; naming a few tools keeps the prompt affordable.
+    #[arg(long, global = true, env = "AXO_TOOLS")]
+    tools: Option<String>,
+
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -75,6 +81,19 @@ struct Resolved {
     home: PathBuf,
     workspace: PathBuf,
     context_window: usize,
+    enabled_tools: Vec<String>,
+}
+
+fn parse_tools(raw: Option<&str>) -> Vec<String> {
+    raw.map(|value| {
+        value
+            .split(',')
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(str::to_string)
+            .collect()
+    })
+    .unwrap_or_default()
 }
 
 fn resolve(cli: &Cli) -> Resolved {
@@ -104,6 +123,7 @@ fn resolve(cli: &Cli) -> Resolved {
         home,
         workspace,
         context_window: cli.context_window.max(1_000),
+        enabled_tools: parse_tools(cli.tools.as_deref()),
     }
 }
 
@@ -203,7 +223,7 @@ async fn main() -> anyhow::Result<()> {
                 workspace: resolved.workspace.clone(),
                 home: resolved.home.clone(),
                 session_id: "cli".to_string(),
-                enabled_tools: Vec::new(),
+                enabled_tools: resolved.enabled_tools.clone(),
                 context_window: resolved.context_window,
             };
             run_once(client, options, prompt).await
@@ -218,7 +238,7 @@ async fn main() -> anyhow::Result<()> {
                 session_id: "web".to_string(),
                 home: resolved.home.clone(),
                 workspace: resolved.workspace.clone(),
-                enabled_tools: Vec::new(),
+                enabled_tools: resolved.enabled_tools.clone(),
                 context_window: resolved.context_window,
             };
             axo_web::serve(options, (*client(&resolved)?).clone()).await
@@ -230,7 +250,7 @@ async fn main() -> anyhow::Result<()> {
                 workspace: resolved.workspace.clone(),
                 home: resolved.home.clone(),
                 session_id: "tui".to_string(),
-                enabled_tools: Vec::new(),
+                enabled_tools: resolved.enabled_tools.clone(),
                 context_window: resolved.context_window,
             };
             let executor = executor(&resolved, &client);
@@ -288,5 +308,32 @@ async fn run_once(
             Ok(())
         }
         Err(err) => anyhow::bail!(err),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tool_allowlist_ignores_blank_entries() {
+        assert!(parse_tools(None).is_empty());
+        assert!(parse_tools(Some("  ")).is_empty());
+        assert_eq!(
+            parse_tools(Some(" terminal, read_file ,,web_search ")),
+            vec![
+                "terminal".to_string(),
+                "read_file".to_string(),
+                "web_search".to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn tool_allowlist_filters_the_contract() {
+        let enabled = ["terminal".to_string()];
+        let names: Vec<&str> = enabled.iter().map(String::as_str).collect();
+        let payload = axo_core::contract::tools_payload(&names);
+        assert_eq!(payload.len(), 1);
     }
 }

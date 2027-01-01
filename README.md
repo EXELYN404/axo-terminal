@@ -47,6 +47,12 @@ Variabel lingkungan: `AXO_API_KEY`, `AXO_BASE_URL` (default
 `AXO_WEB_TOKEN` (rahasia untuk `/api/*`, wajib bila bind bukan loopback),
 `AXO_TIMEOUT_SECS` (jeda maksimum tanpa data dari provider, default 600).
 
+`AXO_TOOLS` (atau `--tools terminal,read_file,web_search`) membatasi katalog
+tool yang dikirim ke model. Skema 60 tool memakan ~30 ribu token prompt; di CPU
+kecil atau model 3B lokal, prefill sebesar itu butuh belasan menit. Menyebut
+beberapa tool saja memangkas prompt dan membuat turn pertama selesai dalam
+hitungan detik, tanpa mengubah satu pun skema di kontrak.
+
 Opsional, mengaktifkan tool yang butuh layanan luar:
 
 | Variabel | Membuka |
