@@ -33,7 +33,12 @@ def main() -> int:
     parser.add_argument("--rows", type=int, default=32)
     parser.add_argument("--settle", type=float, default=1.5, help="seconds before typing")
     parser.add_argument("--wait", type=float, default=6.0, help="seconds after typing")
-    parser.add_argument("--expect", default=None, help="text that must appear on screen")
+    parser.add_argument(
+        "--expect",
+        action="append",
+        default=[],
+        help="text that must appear on screen (repeatable)",
+    )
     args = parser.parse_args()
 
     try:
@@ -94,8 +99,9 @@ def main() -> int:
 
     if args.expect:
         text = "\n".join(lines)
-        if args.expect not in text:
-            print(f"GAGAL: teks {args.expect!r} tidak ada di layar", file=sys.stderr)
+        missing = [needle for needle in args.expect if needle not in text]
+        if missing:
+            print(f"GAGAL: teks {missing!r} tidak ada di layar", file=sys.stderr)
             return 1
     return 0
 
