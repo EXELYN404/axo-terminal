@@ -218,3 +218,13 @@ delta harus keluar saat frame tiba, kalau tidak streaming-nya hilang.
   `crlf_frames_and_keepalives_are_understood`,
   `a_tool_call_split_over_chunks_is_assembled`,
   `a_provider_error_frame_becomes_a_clean_failure`
+
+## 19. Jawaban kosong bukan jawaban
+
+Respons HTTP 200 dengan isi bukan `text/event-stream` (salah URL, halaman proxy,
+gerbang yang menolak) dulu tampak seperti stream kosong: turn "berhasil" dengan
+teks kosong dan tanpa error sama sekali. Sekarang `stream_chat` memeriksa
+`content-type`, dan bila bukan event stream, ia mengembalikan
+`LlmError::Protocol` berisi tipe konten dan 200 karakter awal body.
+
+Uji: `a_plain_200_is_an_error_not_an_empty_answer`.

@@ -134,6 +134,23 @@ impl LlmClient {
             });
         }
 
+        // A 200 with a plain body used to look like an empty answer: the stream
+        // ended before any frame arrived and the turn "succeeded" with nothing.
+        // Surfacing the body makes a wrong URL or a proxy page visible.
+        let content_type = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("")
+            .to_string();
+        if !content_type.contains("text/event-stream") {
+            let body = response.text().await.unwrap_or_default();
+            let excerpt: String = body.chars().take(200).collect();
+            return Err(LlmError::Protocol(format!(
+                "expected an event stream, got {content_type:?}: {excerpt}"
+            )));
+        }
+
         let bytes = response.bytes_stream();
         let state = SseState {
             bytes: Box::pin(bytes),

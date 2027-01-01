@@ -13,7 +13,7 @@ Setiap angka di bawah diukur di mesin ini, bukan perkiraan.
 | Budget token | estimasi 4 karakter/token, pemangkasan per request, tidak memotong pasangan `tool_calls`/`tool` |
 | TUI | maskot 5 fase beranimasi, spinner, label presence |
 | Web | 10 endpoint, 5 fase presence real-time lewat SSE |
-| Uji | **143 lulus** (105 core, 20 TUI, 18 web) |
+| Uji | **144 lulus** (106 core, 20 TUI, 18 web) |
 | Binary release | 6,8 MB, `opt-level=z`, LTO, `strip`, `panic=abort` |
 | RSS | diam 9,7 MB; puncak **14,3 MB** pada 200 turn berturut-turut dengan kompresi aktif |
 | Keamanan web | `/api/*` dijaga token; bind publik tanpa token ditolak saat start |
@@ -169,7 +169,7 @@ halaman dengan maskot, label fase, dan catatan pemakaian token.
 
 | Metrik | Nilai |
 |---|---|
-| `cargo test` | 143 lulus, 0 gagal |
+| `cargo test` | 144 lulus, 0 gagal |
 | Binary release | 6,8 MB (strip + LTO) |
 | RSS diam (server, tanpa turn) | 9,7 MB |
 | RSS puncak (200 turn, `AXO_CONTEXT_WINDOW=3000`) | **14,3 MB** |
@@ -366,3 +366,16 @@ pekerjaan, yang merupakan tanda kebocoran.
 
 Skrip gagal bila puncak melewati 50 MB atau RSS akhir tumbuh lebih dari dua kali
 baseline, sehingga tren naik (indikasi kebocoran) tidak lolos diam-diam.
+
+## 15. Jawaban kosong tanpa error
+
+Bug ketiga dari keluarga yang sama: `stream_chat` hanya memeriksa status HTTP.
+Respons `200` dengan body `text/plain` (salah URL, halaman proxy, gerbang yang
+menolak dengan 200) menghasilkan stream tanpa frame, sehingga turn selesai
+dengan teks kosong **dan tanpa error** — kegagalan yang paling sulit dilacak di
+ponsel karena tidak ada yang bisa dilaporkan pengguna.
+
+Sekarang `content-type` diperiksa; bila bukan `text/event-stream`,
+`LlmError::Protocol` menyebutkan tipe konten dan 200 karakter awal body, jadi
+"OK" dari proxy langsung terlihat sebagai masalah konfigurasi, bukan jawaban
+model. Uji: `a_plain_200_is_an_error_not_an_empty_answer`.

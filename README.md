@@ -123,7 +123,7 @@ Selesai dan siap pakai. Angka terukur ada di `docs/AUDIT-FINAL.md`:
   publik, pemilih percakapan dengan riwayat yang dimuat dari SQLite.
 - Turn bisa dihentikan (tombol ■ di Web, `Esc` di TUI); perintah yang sedang
   jalan ikut dimatikan.
-- **143 uji lulus** (`cargo test --workspace`); CI menjalankan fmt + clippy
+- **144 uji lulus** (`cargo test --workspace`); CI menjalankan fmt + clippy
   `-D warnings` + test + smoke test di setiap push.
 - Binary release 6,8 MB, RSS puncak **14 MB** pada 600 turn + 100 pembatalan
   (`scripts/dev/soak.sh`), kurva mendatar tanpa tren naik.

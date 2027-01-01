@@ -49,6 +49,24 @@ fn serve_with_gaps(frames: Vec<(std::time::Duration, Vec<u8>)>) -> String {
     format!("http://{addr}")
 }
 
+/// Serves one response with a caller-chosen content type and body.
+fn serve_plain(content_type: &str, body: &'static str) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let content_type = content_type.to_string();
+    std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        read_request(&mut socket);
+        let head = format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: {content_type}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+            body.len()
+        );
+        socket.write_all(head.as_bytes()).unwrap();
+        socket.write_all(body.as_bytes()).unwrap();
+    });
+    format!("http://{addr}")
+}
+
 fn read_request(socket: &mut TcpStream) {
     let mut buffer = [0u8; 1024];
     let mut seen = Vec::new();
@@ -221,6 +239,25 @@ async fn a_provider_error_frame_becomes_a_clean_failure() {
     assert!(
         message.contains("context length exceeded"),
         "the provider message must reach the user: {message}"
+    );
+}
+
+#[tokio::test]
+async fn a_plain_200_is_an_error_not_an_empty_answer() {
+    // Seen in the wild: a wrong URL or a proxy answers 200 with a short text
+    // body. Treating that as a finished stream produced a blank reply and no
+    // error at all, which is the hardest failure to debug on a phone.
+    let base = serve_plain("text/plain", "OK");
+    let config = LlmConfig::new(&base, "test-key", "test-model");
+    let client = LlmClient::new(config).unwrap();
+    let failure = match client.stream_chat(&[ChatMessage::user("halo")], &[]).await {
+        Ok(_) => panic!("a non-SSE 200 must not pass as a successful turn"),
+        Err(failure) => failure,
+    };
+    let message = format!("{failure}");
+    assert!(
+        message.contains("event stream") && message.contains("OK"),
+        "the error must name the content type and show the body: {message}"
     );
 }
 
