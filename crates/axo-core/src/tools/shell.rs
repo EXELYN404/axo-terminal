@@ -89,18 +89,19 @@ impl ToolExecutor {
             }
             text.push_str(&stderr);
         }
+        let code = output.status.code().unwrap_or(-1);
         if text.trim().is_empty() {
-            text = format!(
-                "(no output, exit code {})",
-                output.status.code().unwrap_or(-1)
-            );
+            text = format!("(no output, exit code {code})");
         } else if !output.status.success() {
-            text.push_str(&format!(
-                "\n(exit code {})",
-                output.status.code().unwrap_or(-1)
-            ));
+            text.push_str(&format!("\n(exit code {code})"));
         }
-        Ok(text)
+        // A non-zero exit is a failed tool call: reporting it as success is
+        // what lets a model narrate work that never happened.
+        if output.status.success() {
+            Ok(text)
+        } else {
+            Err(ToolError::Failed(text))
+        }
     }
 
     async fn spawn_background(&self, command: &str, cwd: &PathBuf) -> ToolOutcome {

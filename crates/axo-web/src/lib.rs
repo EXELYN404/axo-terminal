@@ -1509,8 +1509,8 @@ mod tests {
         observer.tool_finished(&ToolResult::error("terminal", "mail: command not found"));
         let frame = rx.try_recv().expect("one frame");
         let text = format!("{frame:?}");
-        assert!(text.contains('✗'), "{text}");
-        assert!(text.contains("mail: command not found"), "{text}");
+        assert!(text.contains("event: tool"), "{text}");
+        assert!(text.contains("terminal: mail: command not found"), "{text}");
     }
 
     #[tokio::test]
