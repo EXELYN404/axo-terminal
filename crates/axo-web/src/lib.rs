@@ -525,6 +525,10 @@ async fn cancel_turn(State(state): State<AppState>) -> Response {
 
 struct SseObserver {
     tx: mpsc::UnboundedSender<Result<Event, Infallible>>,
+    /// The agent reports a phase per stream delta, which is right for a local
+    /// redraw and wrong for the wire: without this, every token cost a
+    /// `phase` event in the browser's event stream.
+    last_phase: Option<&'static str>,
 }
 
 impl SseObserver {
@@ -537,7 +541,12 @@ impl SseObserver {
 
 impl TurnObserver for SseObserver {
     fn phase(&mut self, phase: Phase) {
-        self.emit("phase", phase.css_state());
+        let state = phase.css_state();
+        if self.last_phase == Some(state) {
+            return;
+        }
+        self.last_phase = Some(state);
+        self.emit("phase", state);
     }
 
     fn text(&mut self, chunk: &str) {
@@ -563,7 +572,9 @@ impl TurnObserver for SseObserver {
     }
 
     fn finished(&mut self, _text: &str) {
-        self.emit("phase", Phase::Idle.css_state());
+        // Through `phase` so the dedupe applies: the agent has usually already
+        // announced the idle state, and a second one is pure wire noise.
+        self.phase(Phase::Idle);
     }
 }
 
@@ -578,7 +589,10 @@ async fn chat(
     *state.cancel.lock().await = Some(cancel.clone());
     tokio::spawn(async move {
         let mut guard = agent.lock().await;
-        let mut observer = SseObserver { tx: tx.clone() };
+        let mut observer = SseObserver {
+            tx: tx.clone(),
+            last_phase: Some(Phase::Thinking.css_state()),
+        };
         observer.emit("phase", Phase::Thinking.css_state());
         match guard
             .run_turn_with(&cancel, &request.message, &mut observer)
@@ -838,6 +852,35 @@ mod tests {
                 "app.css has no styling for the {phase} phase"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn repeated_phases_are_not_repeated_on_the_wire() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        {
+            let mut observer = SseObserver {
+                tx,
+                last_phase: None,
+            };
+            for _ in 0..5 {
+                observer.phase(Phase::Working);
+            }
+            observer.text("a");
+            observer.text("b");
+            for _ in 0..4 {
+                observer.phase(Phase::Working);
+            }
+            observer.phase(Phase::Idle);
+            observer.finished("ok");
+        }
+        let mut sent = 0;
+        while rx.try_recv().is_ok() {
+            sent += 1;
+        }
+        // One `working`, two text deltas, one `idle`. A provider streaming 5k
+        // tokens must not cost 5k phase events, and the turn end must not
+        // repeat the idle already announced.
+        assert_eq!(sent, 4, "phase events were not collapsed");
     }
 
     #[tokio::test]

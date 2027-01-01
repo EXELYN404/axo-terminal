@@ -44,7 +44,8 @@ Variabel lingkungan: `AXO_API_KEY`, `AXO_BASE_URL` (default
 (default `~/.axo`, berisi `MEMORY.md`, `USER.md`, `sessions.db`, `kanban.db`,
 `todos.json`, `cron.json`, `skills/`), `AXO_WORKSPACE` (default direktori kerja),
 `AXO_BIND`, `AXO_CONTEXT_WINDOW` (default 128000, dipakai budget token),
-`AXO_WEB_TOKEN` (rahasia untuk `/api/*`, wajib bila bind bukan loopback).
+`AXO_WEB_TOKEN` (rahasia untuk `/api/*`, wajib bila bind bukan loopback),
+`AXO_TIMEOUT_SECS` (jeda maksimum tanpa data dari provider, default 600).
 
 Opsional, mengaktifkan tool yang butuh layanan luar:
 
@@ -95,6 +96,7 @@ menghentikan turn: perintah `terminal` yang sedang jalan ikut dimatikan.
 | `.github/workflows/ci.yml` | CI: fmt, clippy, test, smoke, artefak rilis |
 | `scripts/build-termux.sh` | build Termux/Chromebook + pengingat setelan |
 | `scripts/dev/mock-llm.py` | model tiruan SSE untuk uji tanpa kunci API |
+| `scripts/dev/local-model.sh` | jalankan llama.cpp lokal sebagai provider sungguhan |
 | `scripts/dev/tui-snapshot.py` | render TUI tanpa terminal (pyte) untuk cek banner/transcript |
 | `scripts/dev/soak.sh` | uji rendam: banyak turn + pembatalan, cek RSS bocor |
 | `scripts/dev/smoke-test.sh` | uji gate token, turn, pembatalan, endpoint |
@@ -123,7 +125,7 @@ Selesai dan siap pakai. Angka terukur ada di `docs/AUDIT-FINAL.md`:
   publik, pemilih percakapan dengan riwayat yang dimuat dari SQLite.
 - Turn bisa dihentikan (tombol ■ di Web, `Esc` di TUI); perintah yang sedang
   jalan ikut dimatikan.
-- **144 uji lulus** (`cargo test --workspace`); CI menjalankan fmt + clippy
+- **150 uji lulus** (`cargo test --workspace`); CI menjalankan fmt + clippy
   `-D warnings` + test + smoke test di setiap push.
 - Binary release 6,8 MB, RSS puncak **14 MB** pada 600 turn + 100 pembatalan
   (`scripts/dev/soak.sh`), kurva mendatar tanpa tren naik.

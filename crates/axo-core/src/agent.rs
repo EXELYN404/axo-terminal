@@ -161,7 +161,14 @@ impl<B: ChatBackend> Agent<B> {
             system_prompt.push_str(suffix);
         }
         let tools_payload = contract::tools_payload(&enabled);
-        let budget = Budget::new(config.context_window, crate::tokens::RESERVE_OUTPUT_TOKENS);
+        // Measure what the schemas really cost instead of assuming: the
+        // catalogue is ~30k tokens, and a low guess makes the budget lie about
+        // how much room the transcript has.
+        let schema_tokens = serde_json::to_string(&tools_payload)
+            .map(|json| crate::tokens::estimate_text(&json))
+            .unwrap_or(crate::tokens::TOOL_SCHEMA_TOKENS);
+        let budget = Budget::new(config.context_window, crate::tokens::RESERVE_OUTPUT_TOKENS)
+            .with_tool_schemas(schema_tokens);
         Self {
             backend,
             executor,
@@ -561,6 +568,29 @@ mod tests {
             "s1",
             AgentConfig::default(),
         )
+    }
+
+    #[tokio::test]
+    async fn input_tokens_counts_the_tool_schemas() {
+        let dir = std::env::temp_dir().join(format!("axo-agent-schema-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut agent = agent_with(vec![vec![StreamDelta::Content("ok".into())]], &dir);
+        let mut rec = Recorder::default();
+        let outcome = agent.run_turn("hi", &mut rec).await.unwrap();
+
+        // 60 schemas serialise to ~118k characters (~30k tokens). The old
+        // constant assumed 1.5k, which made the budget claim room that the
+        // provider would reject and showed users a false context reading.
+        assert!(
+            agent.budget().tool_schema_tokens > 25_000,
+            "schema cost was not measured: {}",
+            agent.budget().tool_schema_tokens
+        );
+        assert!(
+            outcome.input_tokens > 25_000,
+            "reported input size hides the schemas: {}",
+            outcome.input_tokens
+        );
     }
 
     #[tokio::test]

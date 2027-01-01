@@ -13,7 +13,7 @@ Setiap angka di bawah diukur di mesin ini, bukan perkiraan.
 | Budget token | estimasi 4 karakter/token, pemangkasan per request, tidak memotong pasangan `tool_calls`/`tool` |
 | TUI | maskot 5 fase beranimasi, spinner, label presence |
 | Web | 10 endpoint, 5 fase presence real-time lewat SSE |
-| Uji | **144 lulus** (106 core, 20 TUI, 18 web) |
+| Uji | **150 lulus** (111 core, 20 TUI, 19 web) |
 | Binary release | 6,8 MB, `opt-level=z`, LTO, `strip`, `panic=abort` |
 | RSS | diam 9,7 MB; puncak **14,3 MB** pada 200 turn berturut-turut dengan kompresi aktif |
 | Keamanan web | `/api/*` dijaga token; bind publik tanpa token ditolak saat start |
@@ -169,7 +169,7 @@ halaman dengan maskot, label fase, dan catatan pemakaian token.
 
 | Metrik | Nilai |
 |---|---|
-| `cargo test` | 144 lulus, 0 gagal |
+| `cargo test` | 150 lulus, 0 gagal |
 | Binary release | 6,8 MB (strip + LTO) |
 | RSS diam (server, tanpa turn) | 9,7 MB |
 | RSS puncak (200 turn, `AXO_CONTEXT_WINDOW=3000`) | **14,3 MB** |
@@ -379,3 +379,50 @@ Sekarang `content-type` diperiksa; bila bukan `text/event-stream`,
 `LlmError::Protocol` menyebutkan tipe konten dan 200 karakter awal body, jadi
 "OK" dari proxy langsung terlihat sebagai masalah konfigurasi, bukan jawaban
 model. Uji: `a_plain_200_is_an_error_not_an_empty_answer`.
+
+## 16. Batas waktu: dari durasi menjadi jeda
+
+Uji dengan model sungguhan (Qwen2.5-3B via llama.cpp, lihat
+`docs/VERIFIKASI-MODEL.md`) langsung menabrak bug keempat: turn gagal setelah
+10 menit dengan `operation timed out`. Penyebabnya `reqwest::Client::timeout`,
+yang membatasi seluruh request **termasuk pembacaan body**. Bagi Hermes,
+katalog 60 tool saja sudah ~117.900 karakter (~30 ribu token), jadi model lokal
+di CPU butuh belasan menit hanya untuk memproses prompt sebelum byte pertama.
+
+Dua kerusakan yang ditimbulkan bug ini:
+
+1. prompt panjang (model lambat, konteks besar) selalu gagal di tengah;
+2. jawaban yang mengalir lebih lama dari batas juga dipotong, padahal datanya
+   terus datang.
+
+Sekarang tidak ada timeout total. Yang ada: `connect_timeout` 20 detik dan
+anggaran jeda per pembacaan (`LlmError::Stalled`), diatur `AXO_TIMEOUT_SECS`
+(default 600 detik, cukup untuk API awan). Stream yang lambat tapi hidup tetap
+selesai; stream yang membisu gagal cepat dengan pesan yang jelas.
+
+## 17. Anggaran token yang berbohong
+
+Uji dengan model sungguhan memperlihatkan `usage.input_tokens = 2192` padahal
+llama.cpp mencatat 28.417 token untuk request yang sama. Penyebabnya konstanta
+`TOOL_SCHEMA_TOKENS = 1_500` yang mengklaim mewakili 60 skema tool, sementara
+katalog sebenarnya 117.913 karakter (~29.500 token menurut estimator 4
+karakter/token). Akibatnya bukan sekadar angka di layar:
+
+- `transcript_limit` kelebihan ~28 ribu token, jadi agen mengira masih ada ruang
+  ketika jendela sudah penuh → provider menjawab 400 di tengah sesi panjang;
+- di jendela kecil (32 ribu, umum untuk model lokal) `saturating_sub` membuat
+  batasnya nol, tapi UI tetap menampilkan seolah ada ruang.
+
+Sekarang `Agent::new` mengukur ukuran JSON skema yang benar-benar dikirim dan
+memasukkannya ke `Budget::with_tool_schemas`. Setelah perbaikan, laporan
+`input_tokens` menjadi 28.216 untuk request yang provider catat 28.417 —
+selisih 0,7% dari estimator murah, bukan lagi 13x.
+
+## 18. Event `phase` per token
+
+Turn sungguhan mengirim 51 event `phase` untuk 51 delta teks: penanda status di
+browser berkedip pada setiap token, dan stream membengkak tanpa manfaat.
+`SseObserver` kini hanya mengirim phase saat nilainya berubah (dan `finished()`
+lewat jalur yang sama sehingga `idle` tidak dobel). Turn yang sama turun dari 51
+menjadi 5 event `phase`, dengan `text` tetap satu per delta karena itu memang
+isinya.

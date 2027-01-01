@@ -16,7 +16,9 @@ use crate::message::ChatMessage;
 pub const DEFAULT_CONTEXT_WINDOW: usize = 128_000;
 /// Room left for the answer, so the reply is never cut mid-sentence.
 pub const RESERVE_OUTPUT_TOKENS: usize = 8_192;
-/// What the 60 advertised tool schemas cost per request.
+/// Fallback cost of the advertised tool schemas. The real catalogue is ~30k
+/// tokens, so `Agent` measures it and overwrites this; the constant only keeps
+/// `Budget::default()` usable on its own.
 pub const TOOL_SCHEMA_TOKENS: usize = 1_500;
 /// Per-message framing overhead (role, separators).
 const MESSAGE_OVERHEAD_TOKENS: usize = 4;
@@ -51,6 +53,10 @@ pub fn estimate_messages(messages: &[ChatMessage]) -> usize {
 pub struct Budget {
     pub context_window: usize,
     pub reserve_output: usize,
+    /// Cost of the tool schemas sent with every request. Counted, not assumed:
+    /// guessing low here lets the provider reject a prompt the agent believed
+    /// was inside the window.
+    pub tool_schema_tokens: usize,
 }
 
 impl Default for Budget {
@@ -58,6 +64,7 @@ impl Default for Budget {
         Self {
             context_window: DEFAULT_CONTEXT_WINDOW,
             reserve_output: RESERVE_OUTPUT_TOKENS,
+            tool_schema_tokens: TOOL_SCHEMA_TOKENS,
         }
     }
 }
@@ -67,7 +74,14 @@ impl Budget {
         Self {
             context_window,
             reserve_output,
+            tool_schema_tokens: TOOL_SCHEMA_TOKENS,
         }
+    }
+
+    /// Replaces the assumed schema cost with the measured one.
+    pub fn with_tool_schemas(mut self, tokens: usize) -> Self {
+        self.tool_schema_tokens = tokens;
+        self
     }
 
     /// Tokens available for system prompt + transcript + tool schemas + reply.
@@ -80,7 +94,7 @@ impl Budget {
     pub fn transcript_limit(&self, system: &ChatMessage) -> usize {
         self.input_limit()
             .saturating_sub(estimate_message(system))
-            .saturating_sub(TOOL_SCHEMA_TOKENS)
+            .saturating_sub(self.tool_schema_tokens)
     }
 
     /// Keeps the newest messages that fit, dropping whole tool exchanges only:
@@ -121,7 +135,7 @@ impl Budget {
         Trimmed {
             messages: kept,
             dropped,
-            tokens: tokens + estimate_message(system) + TOOL_SCHEMA_TOKENS,
+            tokens: tokens + estimate_message(system) + self.tool_schema_tokens,
         }
     }
 }
@@ -138,6 +152,41 @@ pub struct Trimmed {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn measured_schemas_shrink_the_transcript_limit() {
+        let system = ChatMessage::system("instruksi");
+        let guessed = Budget::new(60_000, 8_192).with_tool_schemas(1_500);
+        let measured = Budget::new(60_000, 8_192).with_tool_schemas(29_000);
+        assert_eq!(
+            guessed.transcript_limit(&system) - measured.transcript_limit(&system),
+            27_500
+        );
+        // A 32k window cannot hold the real catalogue at all.
+        let narrow = Budget::new(32_768, 8_192).with_tool_schemas(29_000);
+        assert_eq!(narrow.transcript_limit(&system), 0);
+    }
+
+    #[test]
+    fn the_request_never_exceeds_the_window() {
+        let system = ChatMessage::system("s".repeat(4_000));
+        let budget = Budget::new(12_000, 2_000).with_tool_schemas(5_000);
+        let window: Vec<ChatMessage> = (0..100)
+            .map(|i| ChatMessage::user(format!("{i}{}", "k".repeat(396))))
+            .collect();
+        let trimmed = budget.trim(&system, &window);
+        assert!(trimmed.dropped > 0, "the window should have been trimmed");
+        assert!(
+            trimmed.tokens <= budget.input_limit(),
+            "sent {} tokens against a limit of {}",
+            trimmed.tokens,
+            budget.input_limit()
+        );
+        assert!(
+            !trimmed.messages.is_empty(),
+            "trimming must keep the newest messages"
+        );
+    }
 
     #[test]
     fn estimate_is_four_chars_per_token() {

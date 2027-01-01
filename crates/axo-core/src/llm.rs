@@ -21,6 +21,8 @@ pub enum LlmError {
     Status { status: u16, body: String },
     #[error("protocol: {0}")]
     Protocol(String),
+    #[error("timeout: no data from the provider for {0} seconds")]
+    Stalled(u64),
 }
 
 #[derive(Debug, Clone)]
@@ -33,6 +35,9 @@ pub struct LlmConfig {
     /// Sent as `stream_options.include_usage`; providers that reject it must
     /// leave it off.
     pub stream_usage: bool,
+    /// How long the connection may stay silent before the turn fails. This is
+    /// an idle budget, not a cap on the whole request: a long prompt or a long
+    /// answer is fine as long as bytes keep arriving.
     pub timeout_secs: u64,
 }
 
@@ -73,9 +78,11 @@ pub type DeltaStream = Pin<Box<dyn Stream<Item = Result<StreamDelta, LlmError>> 
 
 impl LlmClient {
     pub fn new(config: LlmConfig) -> Result<Self, LlmError> {
+        // Deliberately no total request timeout: reqwest's `.timeout()` also
+        // covers the response body, which cut off a slow prompt or a long
+        // answer mid-stream. Silence is guarded per read instead.
         let http = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(20))
-            .timeout(Duration::from_secs(config.timeout_secs))
             .pool_max_idle_per_host(2)
             .tcp_keepalive(Duration::from_secs(60))
             .build()?;
@@ -116,14 +123,18 @@ impl LlmClient {
         tools: &[Value],
     ) -> Result<DeltaStream, LlmError> {
         let body = self.request_body(messages, tools);
-        let response = self
-            .http
-            .post(self.config.chat_completions_url())
-            .bearer_auth(&self.config.api_key)
-            .header("accept", "text/event-stream")
-            .json(&body)
-            .send()
-            .await?;
+        let idle = Duration::from_secs(self.config.timeout_secs.max(1));
+        let response = tokio::time::timeout(
+            idle,
+            self.http
+                .post(self.config.chat_completions_url())
+                .bearer_auth(&self.config.api_key)
+                .header("accept", "text/event-stream")
+                .json(&body)
+                .send(),
+        )
+        .await
+        .map_err(|_| LlmError::Stalled(idle.as_secs()))??;
 
         let status = response.status();
         if !status.is_success() {
@@ -159,7 +170,7 @@ impl LlmClient {
         };
 
         type Batch = Vec<Result<StreamDelta, LlmError>>;
-        let batches = futures::stream::unfold(state, |mut state| async move {
+        let batches = futures::stream::unfold(state, move |mut state| async move {
             if state.done {
                 return None;
             }
@@ -177,17 +188,22 @@ impl LlmClient {
                         }
                     }
                 }
-                match state.bytes.next().await {
-                    Some(Ok(chunk)) => {
+                let next = tokio::time::timeout(idle, state.bytes.next()).await;
+                match next {
+                    Err(_) => {
+                        state.done = true;
+                        return Some((vec![Err(LlmError::Stalled(idle.as_secs()))], state));
+                    }
+                    Ok(Some(Ok(chunk))) => {
                         // Bytes, not text: a provider may end a TCP chunk in the
                         // middle of a multi-byte character.
                         state.buffer.extend_from_slice(&chunk);
                     }
-                    Some(Err(err)) => {
+                    Ok(Some(Err(err))) => {
                         state.done = true;
                         return Some((vec![Err(LlmError::Http(err))], state));
                     }
-                    None => {
+                    Ok(None) => {
                         state.done = true;
                         let frame = String::from_utf8_lossy(&state.buffer).trim().to_string();
                         if frame.is_empty() {

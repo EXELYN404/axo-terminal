@@ -228,3 +228,43 @@ teks kosong dan tanpa error sama sekali. Sekarang `stream_chat` memeriksa
 `LlmError::Protocol` berisi tipe konten dan 200 karakter awal body.
 
 Uji: `a_plain_200_is_an_error_not_an_empty_answer`.
+
+## 20. Timeout adalah jeda, bukan durasi
+
+`reqwest` dengan `.timeout()` membatasi **seluruh** request termasuk pembacaan
+body. Itu memotong prompt panjang (model lokal bisa butuh belasan menit untuk
+memproses 28 ribu token) dan jawaban yang mengalir lebih lama dari batas —
+dua-duanya turn sah. Karena itu client tidak memberi timeout total; ia memakai:
+
+- `connect_timeout` 20 detik untuk koneksi,
+- `timeout_secs` sebagai **jeda** maksimum tanpa byte (`LlmError::Stalled`),
+  dapat diatur lewat `AXO_TIMEOUT_SECS` untuk provider lambat.
+
+Uji: `a_slow_but_steady_stream_is_not_cut_off` (1 detik jeda, stream 2 detik,
+lulus) dan `a_stalled_stream_fails_on_the_idle_budget` (diam → `Stalled`).
+
+## 21. Anggaran token harus menghitung skema tool yang benar-benar dikirim
+
+Katalog 60 tool Hermes berukuran 117.913 karakter (~30 ribu token) dan dikirim
+pada **setiap** request. Anggaran yang menganggapnya 1.500 token membuat
+`transcript_limit` terlalu besar, sehingga:
+
+- `input_tokens` yang dilaporkan ke UI meleset 13x (2.192 vs 28.417 sungguhan);
+- kompresi konteks baru berjalan setelah jendela sudah terlampaui, dan provider
+  menolak request dengan 400 di tengah sesi panjang.
+
+`Agent::new` mengukur `serde_json::to_string(&tools_payload)` lalu memasukkannya
+ke `Budget::with_tool_schemas`. Jangan kembali ke konstanta tebakan.
+
+Uji: `input_tokens_counts_the_tool_schemas`,
+`measured_schemas_shrink_the_transcript_limit`, `the_request_never_exceeds_the_window`.
+
+## 22. Satu event `phase` per perubahan, bukan per token
+
+`TurnObserver::phase` dipanggil pada setiap delta stream (benar untuk redraw
+lokal). Lapisan Web harus menekan pengulangan sebelum menulis ke SSE: tanpa itu
+satu jawaban 51 token menjadi 51 event `phase`, dan penanda status di browser
+berkedip tanpa arti. `SseObserver` menyimpan `last_phase` dan melewati nilai
+yang sama; `finished()` juga lewat jalur itu agar `idle` tidak dikirim dua kali.
+
+Uji: `repeated_phases_are_not_repeated_on_the_wire`.

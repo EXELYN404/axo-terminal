@@ -21,6 +21,15 @@ fn serve_once(frames: Vec<Vec<u8>>) -> String {
 /// Serves frames with a pause before each one, so a test can check that deltas
 /// arrive while the response is still open instead of at EOF.
 fn serve_with_gaps(frames: Vec<(std::time::Duration, Vec<u8>)>) -> String {
+    serve_with_gaps_then_hold(frames, std::time::Duration::ZERO)
+}
+
+/// The same, but keeps the connection open and silent for `hold` afterwards —
+/// a stalled provider, which must fail on the idle budget instead of hanging.
+fn serve_with_gaps_then_hold(
+    frames: Vec<(std::time::Duration, Vec<u8>)>,
+    hold: std::time::Duration,
+) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
     std::thread::spawn(move || {
@@ -44,6 +53,7 @@ fn serve_with_gaps(frames: Vec<(std::time::Duration, Vec<u8>)>) -> String {
             socket.write_all(b"\r\n").unwrap();
             socket.flush().unwrap();
         }
+        std::thread::sleep(hold);
         socket.write_all(b"0\r\n\r\n").unwrap();
     });
     format!("http://{addr}")
@@ -258,6 +268,70 @@ async fn a_plain_200_is_an_error_not_an_empty_answer() {
     assert!(
         message.contains("event stream") && message.contains("OK"),
         "the error must name the content type and show the body: {message}"
+    );
+}
+
+#[tokio::test]
+async fn a_slow_but_steady_stream_is_not_cut_off() {
+    // The idle budget is one second here, while the response keeps trickling
+    // for two. A total-request timeout would kill this legitimate turn.
+    let frame = |text: &str| {
+        format!("data: {{\"choices\":[{{\"delta\":{{\"content\":\"{text}\"}}}}]}}\n\n")
+    };
+    let frames: Vec<(std::time::Duration, Vec<u8>)> = (0..5)
+        .map(|i| {
+            (
+                std::time::Duration::from_millis(400),
+                frame(&format!("k{i}")).into_bytes(),
+            )
+        })
+        .collect();
+    let base = serve_with_gaps(frames);
+
+    let mut config = LlmConfig::new(&base, "test-key", "test-model");
+    config.timeout_secs = 1;
+    let client = LlmClient::new(config).unwrap();
+    let mut stream = client
+        .stream_chat(&[ChatMessage::user("halo")], &[])
+        .await
+        .unwrap();
+
+    let mut seen = String::new();
+    while let Some(item) = stream.next().await {
+        if let StreamDelta::Content(text) = item.unwrap() {
+            seen.push_str(&text);
+        }
+    }
+    assert_eq!(seen, "k0k1k2k3k4");
+}
+
+#[tokio::test]
+async fn a_stalled_stream_fails_on_the_idle_budget() {
+    let frames = vec![(
+        std::time::Duration::ZERO,
+        b"data: {\"choices\":[{\"delta\":{\"content\":\"awal\"}}]}\n\n".to_vec(),
+    )];
+    let base = serve_with_gaps_then_hold(frames, std::time::Duration::from_secs(3));
+
+    let mut config = LlmConfig::new(&base, "test-key", "test-model");
+    config.timeout_secs = 1;
+    let client = LlmClient::new(config).unwrap();
+    let mut stream = client
+        .stream_chat(&[ChatMessage::user("halo")], &[])
+        .await
+        .unwrap();
+
+    assert_eq!(
+        stream.next().await.unwrap().unwrap(),
+        StreamDelta::Content("awal".into())
+    );
+    let failure = match stream.next().await {
+        Some(Err(failure)) => failure,
+        other => panic!("a silent provider must fail, got {other:?}"),
+    };
+    assert!(
+        format!("{failure}").contains("timeout"),
+        "the error must name a timeout: {failure}"
     );
 }
 

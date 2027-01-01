@@ -126,6 +126,15 @@ fn client(resolved: &Resolved) -> anyhow::Result<Arc<LlmClient>> {
         .ok_or_else(|| anyhow::anyhow!("set AXO_API_KEY (or OPENAI_API_KEY) to talk to a model"))?;
     let mut config = LlmConfig::new(resolved.base_url.clone(), api_key, resolved.model.clone());
     config.max_tokens = Some(8192);
+    // A local model can spend minutes on prompt processing before the first
+    // byte, so the idle budget has to be tunable.
+    if let Some(secs) = std::env::var("AXO_TIMEOUT_SECS")
+        .ok()
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .filter(|secs| *secs > 0)
+    {
+        config.timeout_secs = secs;
+    }
     Ok(Arc::new(LlmClient::new(config)?))
 }
 
