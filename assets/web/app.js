@@ -89,8 +89,11 @@ function renderNavStatus() {
   // The ring drives the CSS animation, the avatar drives the headphones.
   frame.dataset.phase = phase;
   homeMascot.dataset.phase = phase;
+  axo.dataset.phase = phase;
   axo.classList.toggle("working", !onHome && currentPhase === "working");
-  axo.classList.toggle("alive", !onHome && currentPhase !== "idle");
+  // The mascot stays alive in every phase: idle is where it blinks and glances
+  // around, and the phase loops in app.css take over from there.
+  axo.classList.add("alive");
 }
 
 function setPhase(phase) {

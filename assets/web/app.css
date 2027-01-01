@@ -144,8 +144,14 @@ body {
   transform: translate(-50%, -50%) scale(0.53);
 }
 
-/* The same five Axo phases the terminal banner animates; the ring colour is
-   the only thing that changes, so the mascot never jumps. */
+/* The same five Axo phases the terminal banner animates. The ring carries the
+   colour and the mascot carries the mood; both key off the frame, so the nav
+   avatar and the home mascot react together. */
+.avatar-ring[data-phase="idle"] {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--green) 40%, transparent);
+  animation: axo-breathe 5.2s ease-in-out infinite;
+}
+
 .avatar-ring[data-phase="thinking"] {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue) 45%, transparent);
   animation: axo-breathe 2.4s ease-in-out infinite;
@@ -163,6 +169,166 @@ body {
 .avatar-ring[data-phase="error"] {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--danger) 55%, transparent);
   animation: axo-shake 0.4s ease-in-out 2;
+}
+
+/* The mascot's own reactions. Every rule is scoped to the frame and to the
+   live avatar, because the shared idle loop in companion-avatar.css is more
+   specific than a bare `[data-phase]` selector and would otherwise win. */
+.axo-frame[data-phase="thinking"] .companion-avatar.alive:not(.working)
+  .companion-body {
+  animation: axo-think-body 3.8s ease-in-out infinite;
+}
+
+.axo-frame[data-phase="thinking"] .companion-avatar.alive:not(.working)
+  .companion-face {
+  animation: axo-think-face 3.8s ease-in-out infinite;
+}
+
+.axo-frame[data-phase="thinking"] .companion-avatar.alive:not(.working)
+  .companion-face i {
+  animation: axo-think-eyes 3.8s ease-in-out infinite;
+}
+
+/* Three dots rise out of the ring while the model reasons. */
+.avatar-ring[data-phase="thinking"]::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -2px;
+  width: 3px;
+  height: 3px;
+  margin-left: -1.5px;
+  border-radius: 50%;
+  background: var(--blue);
+  box-shadow: 7px 0 0 var(--blue), 14px 0 0 var(--blue);
+  animation: axo-think-dots 1.4s steps(3, end) infinite;
+}
+
+.axo-frame[data-phase="working"] .companion-avatar.working .companion-body {
+  animation: axo-work-body 0.9s steps(2, end) infinite;
+}
+
+/* Waiting turns the companion toward the reader and lets it blink slowly. */
+.axo-frame[data-phase="waiting"] .companion-avatar.alive:not(.working)
+  .companion-body {
+  animation: axo-wait-body 4.6s ease-in-out infinite;
+}
+
+.axo-frame[data-phase="waiting"] .companion-avatar.alive:not(.working)
+  .companion-face i {
+  animation: axo-wait-eyes 4.6s ease-in-out infinite;
+}
+
+.axo-frame[data-phase="error"] .companion-avatar.alive:not(.working)
+  .companion-body {
+  animation: axo-error-body 0.5s ease-in-out 3;
+}
+
+.axo-frame[data-phase="error"] .companion-avatar.alive:not(.working)
+  .companion-face b {
+  animation: axo-error-mouth 0.5s ease-in-out 3;
+}
+
+@keyframes axo-think-body {
+  0%,
+  100% {
+    transform: rotate(-3deg) translateY(0);
+  }
+  50% {
+    transform: rotate(2deg) translateY(-1px);
+  }
+}
+
+@keyframes axo-think-face {
+  0%,
+  100% {
+    transform: translate(-1px, 0) rotate(-2deg);
+  }
+  50% {
+    transform: translate(2px, -2px) rotate(2deg);
+  }
+}
+
+@keyframes axo-think-eyes {
+  0%,
+  100% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+  45% {
+    transform: translateY(-1px);
+    opacity: 0.85;
+  }
+}
+
+@keyframes axo-think-dots {
+  0% {
+    opacity: 0.25;
+    transform: translateY(1px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+
+@keyframes axo-work-body {
+  0%,
+  100% {
+    transform: rotate(-3deg) translateY(0);
+  }
+  50% {
+    transform: rotate(-3deg) translateY(1px);
+  }
+}
+
+@keyframes axo-wait-body {
+  0%,
+  100% {
+    transform: rotate(-3deg) translateY(0);
+  }
+  50% {
+    transform: rotate(-1deg) translateY(-2px);
+  }
+}
+
+@keyframes axo-wait-eyes {
+  0%,
+  40%,
+  100% {
+    transform: scaleY(1);
+  }
+  45%,
+  50% {
+    transform: scaleY(0.2);
+  }
+  55%,
+  60% {
+    transform: scaleY(0.2);
+  }
+}
+
+@keyframes axo-error-body {
+  0%,
+  100% {
+    transform: rotate(-3deg) translateX(0);
+  }
+  25% {
+    transform: rotate(-3deg) translateX(-2px);
+  }
+  75% {
+    transform: rotate(-3deg) translateX(2px);
+  }
+}
+
+@keyframes axo-error-mouth {
+  0%,
+  100% {
+    transform: scaleY(1);
+  }
+  50% {
+    transform: scaleY(-1) translateY(2px);
+  }
 }
 
 @keyframes axo-breathe {
@@ -1209,10 +1375,16 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .avatar-ring,
+  .avatar-ring[data-phase="idle"],
   .avatar-ring[data-phase="thinking"],
   .avatar-ring[data-phase="working"],
   .avatar-ring[data-phase="error"],
+  .avatar-ring[data-phase="thinking"]::after,
   .status[data-phase="thinking"]::before,
+  .axo-frame .companion-avatar .companion-body,
+  .axo-frame .companion-avatar .companion-face,
+  .axo-frame .companion-avatar .companion-face i,
+  .axo-frame .companion-avatar .companion-face b,
   .msg,
   .chip,
   .typing i {

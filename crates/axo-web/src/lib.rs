@@ -896,7 +896,12 @@ pub async fn serve(options: ServeOptions, client: LlmClient) -> anyhow::Result<(
     agent.hydrate()?;
     resume_last_session(&mut agent)?;
 
-    let catalog = catalog_for(&home, &options.model, client_model(&agent));
+    let catalog = catalog_for(
+        &home,
+        &options.model,
+        client_model(&agent),
+        &agent.backend().config().base_url,
+    );
     let active = restore_model(&mut agent, &catalog);
 
     let state = AppState {
@@ -930,7 +935,12 @@ fn client_model(agent: &Agent<LlmClient>) -> String {
 /// Bundled catalogue, plus the operator's `~/.axo/models.json`, plus whatever
 /// model this process was started with. A model the catalogue does not know
 /// still gets a slot, so the picker never lies about what is running.
-fn catalog_for(home: &std::path::Path, started_with: &str, current: String) -> Catalog {
+fn catalog_for(
+    home: &std::path::Path,
+    started_with: &str,
+    current: String,
+    base_url: &str,
+) -> Catalog {
     let mut catalog = Catalog::bundled();
     let path = home.join("models.json");
     if let Ok(text) = std::fs::read_to_string(&path) {
@@ -951,7 +961,9 @@ fn catalog_for(home: &std::path::Path, started_with: &str, current: String) -> C
             ModelEntry {
                 id: current.clone(),
                 label: id,
-                base_url: String::new(),
+                // The probe needs a real endpoint: an empty base URL made the
+                // running model read as offline in its own badge.
+                base_url: base_url.to_string(),
                 context_window: axo_core::DEFAULT_CONTEXT_WINDOW,
                 note: "model yang dipakai saat axo dijalankan".into(),
                 hf_repo: None,
@@ -1127,12 +1139,35 @@ mod tests {
     #[test]
     fn every_presence_phase_has_a_style() {
         let css = String::from_utf8_lossy(&Assets::get("app.css").unwrap().data).to_string();
-        for phase in ["thinking", "working", "waiting", "error"] {
+        for phase in ["idle", "thinking", "working", "waiting", "error"] {
             assert!(
-                css.contains(&format!("[data-phase=\"{phase}\"]")),
-                "app.css has no styling for the {phase} phase"
+                css.contains(&format!(".avatar-ring[data-phase=\"{phase}\"]")),
+                "app.css has no ring styling for the {phase} phase"
             );
         }
+    }
+
+    /// The ring colour alone is not a reaction: each phase has to move the
+    /// mascot itself, in the nav bar and on the home screen.
+    #[test]
+    fn every_presence_phase_moves_the_mascot() {
+        let css = String::from_utf8_lossy(&Assets::get("app.css").unwrap().data).to_string();
+        for phase in ["thinking", "working", "waiting", "error"] {
+            let rule = format!(".axo-frame[data-phase=\"{phase}\"] .companion-avatar");
+            assert!(
+                css.contains(&rule),
+                "the {phase} phase leaves the mascot still"
+            );
+        }
+        let js = String::from_utf8_lossy(&Assets::get("app.js").unwrap().data).to_string();
+        assert!(
+            js.contains("axo.classList.add(\"alive\")"),
+            "the mascot must keep its idle loop while it rests"
+        );
+        assert!(
+            !js.contains("classList.toggle(\"alive\""),
+            "dropping `alive` on idle freezes the mascot"
+        );
     }
 
     #[tokio::test]
@@ -1592,12 +1627,31 @@ mod tests {
 
     #[test]
     fn the_model_started_with_is_always_offered() {
-        let catalog = catalog_for(&fresh_dir(), "mistral-small", "mistral-small".into());
+        let catalog = catalog_for(
+            &fresh_dir(),
+            "mistral-small",
+            "mistral-small".into(),
+            "http://127.0.0.1:8080/v1",
+        );
         let entry = catalog
             .find("mistral-small")
             .expect("the env model is listed");
         assert_eq!(entry.label, "mistral-small");
         assert_eq!(catalog.groups.last().unwrap().id, "aktif");
+    }
+
+    /// A model the catalogue does not know still has to be reachable through
+    /// the picker, or its own badge claims it is offline while it answers.
+    #[test]
+    fn the_env_model_keeps_the_endpoint_it_was_started_with() {
+        let catalog = catalog_for(
+            &fresh_dir(),
+            "qwen2.5-3b-instruct",
+            "qwen2.5-3b-instruct".into(),
+            "http://127.0.0.1:8975/v1",
+        );
+        let entry = catalog.find("qwen2.5-3b-instruct").expect("listed");
+        assert_eq!(entry.base_url, "http://127.0.0.1:8975/v1");
     }
 
     #[test]
