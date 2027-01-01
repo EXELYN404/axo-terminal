@@ -163,7 +163,7 @@ impl ToolExecutor {
                 hits.len() < limit + offset + 1
             });
             if target == "files" && arg_str(args, "order") == Some("modified") {
-                hits.sort_by(|a, b| b.1.cmp(&a.1));
+                hits.sort_by_key(|hit| std::cmp::Reverse(hit.1));
             }
             if hits.is_empty() {
                 return Ok(format!(

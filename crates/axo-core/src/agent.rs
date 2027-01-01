@@ -78,6 +78,9 @@ pub trait TurnObserver: Send {
 
 impl TurnObserver for () {}
 
+/// Placeholder title; the first user message replaces it.
+pub const DEFAULT_SESSION_TITLE: &str = "axo session";
+
 #[derive(Debug, Clone)]
 pub struct AgentConfig {
     pub max_iterations: usize,
@@ -175,6 +178,31 @@ impl<B: ChatBackend> Agent<B> {
         }
     }
 
+    pub fn session_id(&self) -> &str {
+        &self.session_id
+    }
+
+    pub fn store(&self) -> &crate::memory::Store {
+        &self.store
+    }
+
+    /// Messages currently held in memory (the hydrated window).
+    pub fn history_len(&self) -> usize {
+        self.window.len()
+    }
+
+    /// Switches the live conversation: clears the window, forgets the old
+    /// handoff note, and reloads the transcript from SQLite.
+    pub fn set_session(&mut self, session_id: &str) -> Result<(), AgentError> {
+        if session_id == self.session_id {
+            return Ok(());
+        }
+        self.session_id = session_id.to_string();
+        self.window.clear();
+        self.previous_summary = None;
+        self.hydrate()
+    }
+
     pub fn system_prompt(&self) -> &str {
         &self.system_prompt
     }
@@ -185,6 +213,8 @@ impl<B: ChatBackend> Agent<B> {
 
     /// Loads the resident window from SQLite (newest page only).
     pub fn hydrate(&mut self) -> Result<(), AgentError> {
+        self.store
+            .ensure_session(&self.session_id, DEFAULT_SESSION_TITLE, unix_now())?;
         let recent = self
             .store
             .recent(&self.session_id, crate::memory::IN_MEMORY_BUFFER_MESSAGES)?;
@@ -237,7 +267,12 @@ impl<B: ChatBackend> Agent<B> {
     ) -> Result<TurnOutcome, AgentError> {
         let now = unix_now();
         self.store
-            .create_session(&self.session_id, "axo session", now)?;
+            .create_session(&self.session_id, DEFAULT_SESSION_TITLE, now)?;
+        self.store.title_from_first_message(
+            &self.session_id,
+            &title_from(input),
+            DEFAULT_SESSION_TITLE,
+        )?;
         let user_message = ChatMessage::user(input);
         self.store.append(&self.session_id, &user_message, now)?;
         self.window.push(user_message);
@@ -439,6 +474,23 @@ fn unix_now() -> i64 {
         .unwrap_or(0)
 }
 
+/// One line of the first message, capped so the session list stays readable.
+fn title_from(input: &str) -> String {
+    let line = input
+        .lines()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("")
+        .trim();
+    if line.is_empty() {
+        return DEFAULT_SESSION_TITLE.to_string();
+    }
+    let mut title: String = line.chars().take(48).collect();
+    if line.chars().count() > 48 {
+        title.push('…');
+    }
+    title
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -583,6 +635,50 @@ mod tests {
         assert!(matches!(err, AgentError::BudgetExhausted(2)));
         assert_eq!(rec.phases.last(), Some(&Phase::Error));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn switching_conversations_keeps_each_transcript_and_title() {
+        let dir = std::env::temp_dir().join(format!("axo-agent-sessions-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut agent = agent_with(
+            vec![
+                vec![StreamDelta::Content("satu".into())],
+                vec![StreamDelta::Content("dua".into())],
+            ],
+            &dir,
+        );
+        let mut rec = Recorder::default();
+        agent.run_turn("bangun fitur sesi", &mut rec).await.unwrap();
+        let listed = agent.store().list_sessions(10).unwrap();
+        assert_eq!(
+            listed[0].1, "bangun fitur sesi",
+            "title comes from the first message"
+        );
+
+        agent.set_session("s2").unwrap();
+        assert_eq!(agent.history_len(), 0, "a fresh conversation starts empty");
+        agent.run_turn("percakapan kedua", &mut rec).await.unwrap();
+        assert_eq!(agent.store().list_sessions(10).unwrap().len(), 2);
+
+        agent.set_session("s1").unwrap();
+        assert_eq!(
+            agent.history_len(),
+            2,
+            "user + assistant come back from SQLite"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn titles_are_one_short_line() {
+        assert_eq!(title_from("  halo dunia  "), "halo dunia");
+        assert_eq!(title_from(""), "axo session");
+        assert_eq!(title_from("\n\n  baris kedua"), "baris kedua");
+        let long = "x".repeat(80);
+        let title = title_from(&long);
+        assert_eq!(title.chars().count(), 49, "48 chars plus an ellipsis");
+        assert!(title.ends_with('…'));
     }
 
     #[tokio::test]

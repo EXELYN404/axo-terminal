@@ -26,7 +26,7 @@ pub fn estimate_text(text: &str) -> usize {
     if chars == 0 {
         return 0;
     }
-    (chars + 3) / 4
+    chars.div_ceil(4)
 }
 
 pub fn estimate_message(message: &ChatMessage) -> usize {

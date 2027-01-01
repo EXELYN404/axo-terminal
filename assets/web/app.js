@@ -11,6 +11,8 @@ const form = document.getElementById("composer");
 const input = document.getElementById("prompt");
 const send = document.getElementById("send");
 const stop = document.getElementById("stop");
+const sessionList = document.getElementById("session-list");
+const newSession = document.getElementById("new-session");
 
 let busy = false;
 const TOKEN_KEY = "axo_token";
@@ -92,6 +94,84 @@ function autoGrow() {
   input.style.height = "auto";
   input.style.height = `${Math.min(input.scrollHeight, window.innerHeight * 0.4)}px`;
 }
+
+// ---------------------------------------------------------------- sessions
+
+let activeSession = null;
+
+function clearTranscript() {
+  while (transcript.children.length > 1) transcript.lastElementChild.remove();
+}
+
+function renderMessage(message) {
+  const role = message.role ?? "";
+  const content = message.content ?? "";
+  if (role === "user") {
+    bubble("user", content);
+  } else if (role === "assistant" && content) {
+    bubble("agent", content);
+  } else if (role === "tool") {
+    const firstLine = content.trim().split("\n")[0] ?? "";
+    note(`↳ ${firstLine.slice(0, 160)}${content.length > 160 ? "…" : ""}`, "tool");
+  }
+}
+
+async function loadSessions() {
+  const response = await apiFetch("/api/sessions");
+  if (!response.ok) return null;
+  const sessions = await response.json();
+  sessionList.replaceChildren();
+  for (const session of sessions) {
+    const option = document.createElement("option");
+    option.value = session.id;
+    option.textContent = `${session.title || "tanpa judul"} · ${session.messages}`;
+    option.selected = session.active;
+    sessionList.append(option);
+    if (session.active) activeSession = session.id;
+  }
+  return activeSession;
+}
+
+async function showSession(id) {
+  clearTranscript();
+  const response = await apiFetch(`/api/sessions/${encodeURIComponent(id)}`);
+  if (response.ok) {
+    for (const message of await response.json()) renderMessage(message);
+    transcript.scrollTop = transcript.scrollHeight;
+  }
+}
+
+sessionList.addEventListener("change", async () => {
+  if (busy) {
+    sessionList.value = activeSession;
+    return;
+  }
+  const response = await apiFetch(
+    `/api/sessions/${encodeURIComponent(sessionList.value)}/activate`,
+    { method: "POST" },
+  );
+  if (!response.ok) {
+    note("gagal membuka percakapan", "tool error");
+    return;
+  }
+  activeSession = sessionList.value;
+  await showSession(activeSession);
+});
+
+newSession.addEventListener("click", async () => {
+  if (busy) return;
+  const response = await apiFetch("/api/sessions", { method: "POST" });
+  if (!response.ok) {
+    note("gagal membuat percakapan", "tool error");
+    return;
+  }
+  const created = await response.json();
+  activeSession = created.id;
+  clearTranscript();
+  await loadSessions();
+  sessionList.value = created.id;
+  input.focus();
+});
 
 async function streamTurn(message) {
   const response = await apiFetch("/api/chat", {
@@ -178,6 +258,7 @@ form.addEventListener("submit", async (event) => {
   try {
     await streamTurn(message);
     setPhase("idle");
+    await loadSessions();
   } catch (error) {
     note(String(error), "tool error");
     setPhase("error");
@@ -218,5 +299,9 @@ apiFetch("/api/status")
   .catch(() => {});
 
 setPhase("idle");
+
+loadSessions().then((active) => {
+  if (active) showSession(active);
+});
 
 input.focus();

@@ -51,6 +51,41 @@ body {
   color: inherit;
 }
 
+.sessions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-left: auto;
+}
+
+.sessions select {
+  max-width: 40vw;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid #f3d9d6;
+  border-radius: 999px;
+  background: #fff;
+  color: #5b4a48;
+  font: inherit;
+  font-size: 0.78rem;
+}
+
+.sessions button {
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border: 1px solid #f3d9d6;
+  border-radius: 999px;
+  background: #fff;
+  color: #b3261e;
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.sessions button:hover {
+  background: #fdecea;
+}
+
 .stop {
   background: #fff;
   color: #b3261e;

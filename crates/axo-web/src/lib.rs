@@ -22,8 +22,9 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use axum::body::Body;
 use axum::extract::{Path, Request, State};
-use axum::http::{header, StatusCode};
+use axum::http::{header, HeaderMap, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
@@ -43,6 +44,11 @@ use axo_core::presence::Phase;
 use axo_core::tools::ToolResult;
 
 pub const WEB_NAME: &str = "AXO AGENT";
+/// SQLite key holding the conversation to reopen after a restart.
+const ACTIVE_SESSION_KEY: &str = "active_session";
+/// Conversation the web server starts in when nothing has been chosen yet.
+#[cfg(test)]
+const DEFAULT_SESSION_ID: &str = "web";
 
 #[derive(RustEmbed)]
 #[folder = "../../assets/web/"]
@@ -72,8 +78,12 @@ pub fn router(state: AppState) -> Router {
         .route("/memory", get(memory).put(write_memory))
         .route("/skills", get(skills))
         .route("/todos", get(todos))
-        .route("/sessions", get(sessions))
-        .route("/sessions/{id}", get(session_messages))
+        .route("/sessions", get(sessions).post(create_session))
+        .route(
+            "/sessions/{id}",
+            get(session_messages).delete(delete_session),
+        )
+        .route("/sessions/{id}/activate", post(activate_session))
         .route("/chat", post(chat))
         .route("/cancel", post(cancel_turn))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_token))
@@ -160,44 +170,85 @@ pub fn check_bind(bind: &str, token: Option<&str>) -> Result<(), String> {
     }
 }
 
-async fn index() -> Response {
-    serve_embedded("index.html")
+async fn index(headers: HeaderMap) -> Response {
+    serve_embedded("index.html", &headers)
 }
 
-async fn asset(Path(path): Path<String>) -> Response {
-    serve_embedded(&path)
+async fn asset(Path(path): Path<String>, headers: HeaderMap) -> Response {
+    serve_embedded(&path, &headers)
 }
 
-async fn plush() -> Response {
-    serve_embedded("axo-mascot.png")
+async fn plush(headers: HeaderMap) -> Response {
+    serve_embedded("axo-mascot.png", &headers)
 }
 
 async fn healthz() -> &'static str {
     "ok"
 }
 
-fn serve_embedded(path: &str) -> Response {
-    let path = path.trim_start_matches('/');
-    match Assets::get(path) {
-        Some(file) => {
-            let mime = mime_guess::from_path(path).first_or_octet_stream();
-            let cache = if path.ends_with(".html") {
-                "no-cache"
-            } else {
-                "public, max-age=86400"
-            };
-            (
-                StatusCode::OK,
-                [
-                    (header::CONTENT_TYPE, mime.as_ref()),
-                    (header::CACHE_CONTROL, cache),
-                ],
-                file.data,
-            )
-                .into_response()
-        }
-        None => (StatusCode::NOT_FOUND, "not found").into_response(),
+/// Reopens whatever conversation was last in use.
+///
+/// The process outlives binary upgrades on a phone, so a restart should land in
+/// the same conversation instead of a fresh one. A missing row (wiped database)
+/// is ignored rather than recreated.
+fn resume_last_session(agent: &mut Agent<LlmClient>) -> anyhow::Result<()> {
+    let Some(last) = agent.store().kv_get(ACTIVE_SESSION_KEY).ok().flatten() else {
+        return Ok(());
+    };
+    let known = agent
+        .store()
+        .list_sessions(200)
+        .map(|list| list.iter().any(|(id, ..)| id == &last))
+        .unwrap_or(false);
+    if known {
+        agent.set_session(&last)?;
     }
+    Ok(())
+}
+
+/// Serves an embedded file, revalidating with an ETag.
+///
+/// Assets are compiled into the binary, so their URL never changes between
+/// upgrades. A long `max-age` would leave a phone running an old client after
+/// `axo` is replaced, so the browser is told to revalidate with `If-None-Match`
+/// and pays only for a 304.
+fn serve_embedded(path: &str, headers: &HeaderMap) -> Response {
+    let path = path.trim_start_matches('/');
+    let Some(file) = Assets::get(path) else {
+        return (StatusCode::NOT_FOUND, "not found").into_response();
+    };
+    let mime = mime_guess::from_path(path).first_or_octet_stream();
+    let etag = format!("\"{:016x}\"", hash_bytes(&file.data));
+    let fresh = headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|value| value.to_str().ok())
+        .map(|value| value.split(',').any(|candidate| candidate.trim() == etag))
+        .unwrap_or(false);
+    if fresh {
+        return (
+            StatusCode::NOT_MODIFIED,
+            [(header::ETAG, etag)],
+            Body::empty(),
+        )
+            .into_response();
+    }
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, mime.to_string()),
+            (header::CACHE_CONTROL, "no-cache".to_string()),
+            (header::ETAG, etag),
+        ],
+        file.data,
+    )
+        .into_response()
+}
+
+fn hash_bytes(bytes: &[u8]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    hasher.finish()
 }
 
 #[derive(Serialize)]
@@ -345,6 +396,7 @@ struct SessionBody {
     title: String,
     updated_at: i64,
     messages: usize,
+    active: bool,
 }
 
 async fn sessions(State(state): State<AppState>) -> Response {
@@ -352,10 +404,12 @@ async fn sessions(State(state): State<AppState>) -> Response {
         Ok(store) => store,
         Err(err) => return (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),
     };
+    let active = state.agent.lock().await.session_id().to_string();
     match store.list_sessions(50) {
         Ok(list) => Json(
             list.into_iter()
                 .map(|(id, title, updated_at, messages)| SessionBody {
+                    active: id == active,
                     id,
                     title,
                     updated_at,
@@ -364,6 +418,76 @@ async fn sessions(State(state): State<AppState>) -> Response {
                 .collect::<Vec<_>>(),
         )
         .into_response(),
+        Err(err) => (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),
+    }
+}
+
+/// Starts a fresh conversation and switches the live agent to it.
+async fn create_session(State(state): State<AppState>) -> Response {
+    let id = format!(
+        "sess-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0)
+    );
+    let store = match Store::open(state.home.join("sessions.db")) {
+        Ok(store) => store,
+        Err(err) => return (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    if let Err(err) = store.create_session(&id, axo_core::agent::DEFAULT_SESSION_TITLE, now) {
+        return (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response();
+    }
+    let mut agent = state.agent.lock().await;
+    let _ = agent.store().kv_set(ACTIVE_SESSION_KEY, &id);
+    match agent.set_session(&id) {
+        Ok(()) => Json(serde_json::json!({ "id": id, "active": id })).into_response(),
+        Err(err) => (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),
+    }
+}
+
+async fn activate_session(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+    let store = match Store::open(state.home.join("sessions.db")) {
+        Ok(store) => store,
+        Err(err) => return (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),
+    };
+    let known = store
+        .list_sessions(200)
+        .map(|list| list.iter().any(|(candidate, ..)| candidate == &id))
+        .unwrap_or(false);
+    if !known {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "error": "session not found" })),
+        )
+            .into_response();
+    }
+    let mut agent = state.agent.lock().await;
+    let _ = agent.store().kv_set(ACTIVE_SESSION_KEY, &id);
+    match agent.set_session(&id) {
+        Ok(()) => Json(serde_json::json!({ "active": id })).into_response(),
+        Err(err) => (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),
+    }
+}
+
+async fn delete_session(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+    if state.agent.lock().await.session_id() == id {
+        return (
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({ "error": "cannot delete the active session" })),
+        )
+            .into_response();
+    }
+    let store = match Store::open(state.home.join("sessions.db")) {
+        Ok(store) => store,
+        Err(err) => return (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),
+    };
+    match store.delete_session(&id) {
+        Ok(()) => Json(serde_json::json!({ "deleted": id })).into_response(),
         Err(err) => (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),
     }
 }
@@ -557,6 +681,7 @@ pub async fn serve(options: ServeOptions, client: LlmClient) -> anyhow::Result<(
         config,
     );
     agent.hydrate()?;
+    resume_last_session(&mut agent)?;
 
     let state = AppState {
         agent: Arc::new(Mutex::new(agent)),
@@ -608,7 +733,7 @@ fn spawn_scheduler(state: AppState) {
 mod tests {
     use super::*;
 
-    fn state() -> AppState {
+    fn fresh_dir() -> std::path::PathBuf {
         static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let dir = std::env::temp_dir().join(format!(
             "axo-web-{}-{}",
@@ -616,6 +741,15 @@ mod tests {
             COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
         std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn state() -> AppState {
+        state_in(&fresh_dir())
+    }
+
+    fn state_in(dir: &std::path::Path) -> AppState {
+        let dir = dir.to_path_buf();
         let client = LlmClient::new(axo_core::LlmConfig::new(
             "http://127.0.0.1:1",
             "key",
@@ -624,7 +758,7 @@ mod tests {
         .unwrap();
         let store = Store::open(dir.join("sessions.db")).unwrap();
         let executor = axo_core::tools::ToolExecutor::with_home(&dir, &dir);
-        let agent = Agent::new(
+        let mut agent = Agent::new(
             client,
             executor,
             store,
@@ -632,6 +766,7 @@ mod tests {
             "web",
             axo_core::AgentConfig::default(),
         );
+        agent.hydrate().unwrap();
         AppState {
             agent: Arc::new(Mutex::new(agent)),
             model: "model".into(),
@@ -683,6 +818,14 @@ mod tests {
         assert!(
             js.contains("/api/cancel"),
             "the client cannot cancel a turn"
+        );
+        assert!(
+            html.contains(r#"id="session-list""#),
+            "no session switcher in the page"
+        );
+        assert!(
+            js.contains("/activate"),
+            "the client cannot switch conversations"
         );
     }
 
@@ -832,6 +975,138 @@ mod tests {
         assert!(constant_time_eq(b"abc", b"abc"));
         assert!(!constant_time_eq(b"abc", b"abd"));
         assert!(!constant_time_eq(b"abc", b"abcd"));
+    }
+
+    #[tokio::test]
+    async fn a_restart_reopens_the_last_conversation() {
+        let dir = fresh_dir();
+        let addr = spawn_server(state_in(&dir)).await;
+        let created: serde_json::Value = reqwest::Client::new()
+            .post(format!("http://{addr}/api/sessions"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let id = created["id"].as_str().unwrap().to_string();
+
+        let restarted = state_in(&dir);
+        let mut agent = restarted.agent.lock().await;
+        assert_eq!(agent.session_id(), DEFAULT_SESSION_ID, "not resumed yet");
+        resume_last_session(&mut agent).unwrap();
+        assert_eq!(agent.session_id(), id, "the last conversation comes back");
+    }
+
+    #[tokio::test]
+    async fn assets_are_revalidated_instead_of_cached_for_a_day() {
+        let addr = spawn_server(state()).await;
+        let client = reqwest::Client::new();
+        let first = client
+            .get(format!("http://{addr}/assets/app.js"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(first.status(), StatusCode::OK);
+        assert_eq!(
+            first
+                .headers()
+                .get("cache-control")
+                .and_then(|value| value.to_str().ok()),
+            Some("no-cache"),
+            "a replaced binary must not leave a stale client on the phone"
+        );
+        let etag = first
+            .headers()
+            .get("etag")
+            .and_then(|value| value.to_str().ok())
+            .expect("an etag is required for revalidation")
+            .to_string();
+
+        let again = client
+            .get(format!("http://{addr}/assets/app.js"))
+            .header("if-none-match", etag)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(again.status(), StatusCode::NOT_MODIFIED);
+    }
+
+    #[tokio::test]
+    async fn sessions_can_be_created_activated_and_deleted() {
+        let state = state();
+        let addr = spawn_server(state).await;
+        let client = reqwest::Client::new();
+        let base = format!("http://{addr}/api");
+
+        let created: serde_json::Value = client
+            .post(format!("{base}/sessions"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let new_id = created["id"].as_str().unwrap().to_string();
+        assert!(new_id.starts_with("sess-"));
+
+        let list: Vec<serde_json::Value> = client
+            .get(format!("{base}/sessions"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let active = list
+            .iter()
+            .find(|entry| entry["active"] == true)
+            .expect("one session must be active");
+        assert_eq!(
+            active["id"],
+            serde_json::json!(new_id),
+            "the new session becomes active"
+        );
+        assert_eq!(list.len(), 2, "the original session is still listed");
+
+        let activated = client
+            .post(format!("{base}/sessions/web/activate"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(activated.status(), StatusCode::OK);
+        let list: Vec<serde_json::Value> = client
+            .get(format!("{base}/sessions"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(
+            list.iter().find(|entry| entry["active"] == true).unwrap()["id"],
+            serde_json::json!("web")
+        );
+
+        let deleted = client
+            .delete(format!("{base}/sessions/{new_id}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(deleted.status(), StatusCode::OK);
+        let refusing = client
+            .delete(format!("{base}/sessions/web"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(refusing.status(), StatusCode::CONFLICT);
+
+        let missing = client
+            .post(format!("{base}/sessions/tidak-ada/activate"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]

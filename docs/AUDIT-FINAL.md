@@ -13,7 +13,7 @@ Setiap angka di bawah diukur di mesin ini, bukan perkiraan.
 | Budget token | estimasi 4 karakter/token, pemangkasan per request, tidak memotong pasangan `tool_calls`/`tool` |
 | TUI | maskot 5 fase beranimasi, spinner, label presence |
 | Web | 10 endpoint, 5 fase presence real-time lewat SSE |
-| Uji | **133 lulus** (98 core, 20 TUI, 15 web) |
+| Uji | **138 lulus** (100 core, 20 TUI, 18 web) |
 | Binary release | 6,8 MB, `opt-level=z`, LTO, `strip`, `panic=abort` |
 | RSS | diam 9,7 MB; puncak **14,3 MB** pada 200 turn berturut-turut dengan kompresi aktif |
 | Keamanan web | `/api/*` dijaga token; bind publik tanpa token ditolak saat start |
@@ -169,7 +169,7 @@ halaman dengan maskot, label fase, dan catatan pemakaian token.
 
 | Metrik | Nilai |
 |---|---|
-| `cargo test` | 133 lulus, 0 gagal |
+| `cargo test` | 138 lulus, 0 gagal |
 | Binary release | 6,8 MB (strip + LTO) |
 | RSS diam (server, tanpa turn) | 9,7 MB |
 | RSS puncak (200 turn, `AXO_CONTEXT_WINDOW=3000`) | **14,3 MB** |
@@ -272,3 +272,50 @@ halaman statis   : 200   (harus 200)
 -- endpoint web                    semuanya 200
 OK: gate, turn, cancel, dan endpoint berjalan
 ```
+
+## 10. Multi-percakapan di Web
+
+Satu `axo serve` kini memegang beberapa percakapan. Yang dijamin tetap benar:
+
+- `Agent::set_session` mengosongkan window lalu menghidrasi ulang dari SQLite,
+  jadi percakapan A tidak pernah melihat pesan B (uji
+  `switching_conversations_keeps_each_transcript_and_title`).
+- Judul diambil dari baris pertama pesan pengguna, maksimal 48 karakter, dan
+  hanya ditulis bila judul masih placeholder (`title_from_first_message`), jadi
+  percakapan yang sudah punya judul tidak tertimpa.
+- Percakapan aktif disimpan di tabel `kv` (`active_session`) dan dibuka lagi saat
+  proses start, sehingga restart binary di HP tidak melempar pengguna ke
+  percakapan kosong (`a_restart_reopens_the_last_conversation`).
+- Menghapus percakapan yang sedang aktif ditolak dengan 409; transkrip dan baris
+  sesi dihapus dalam satu transaksi.
+
+Endpoint baru: `POST /api/sessions`, `POST /api/sessions/{id}/activate`,
+`DELETE /api/sessions/{id}`; `GET /api/sessions` kini menandai `active`.
+
+## 11. Aset Web selalu segar setelah upgrade
+
+Aset dikompilasi ke binary, jadi URL-nya tidak berubah antar versi. Sebelumnya
+jawabannya `max-age=86400`, artinya HP bisa memakai klien lama sampai sehari
+setelah `axo` diganti. Sekarang setiap aset dikirim dengan `cache-control:
+no-cache` dan `etag` (hash isi), serta menjawab `304 Not Modified` bila browser
+mengirim `If-None-Match` yang cocok — biaya revalidasi satu round-trip kecil,
+tanpa risiko klien basi (uji `assets_are_revalidated_instead_of_cached_for_a_day`).
+
+## 12. CI
+
+`.github/workflows/ci.yml` menjalankan, pada setiap push ke `main` dan setiap
+pull request:
+
+```
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+BIN=./target/debug/axo ./scripts/dev/smoke-test.sh
+```
+
+Pekerjaan `release` (tag `v*` atau `workflow_dispatch`) membangun binary,
+mengemas `axo-<versi>-x86_64-unknown-linux-gnu.tar.gz` + sha256, mengunggahnya
+sebagai artefak, dan melampirkannya ke GitHub Release. Temuan clippy lama
+(`explicit_counter_loop`, `manual_div_ceil`, dua `unnecessary_cast`,
+`unnecessary_sort_by`, `useless_vec`, `single_match`) dibersihkan agar gerbang
+`-D warnings` bisa dinyalakan.

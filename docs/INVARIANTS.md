@@ -184,3 +184,23 @@ berjalan dimatikan lewat `kill_on_drop`.
   `esc_quits_when_the_prompt_is_idle`, `a_cancelled_turn_rests_the_mascot`
 - Uji: `axo-web` → `cancel_flips_the_running_turn_token`,
   `cancel_reports_when_nothing_is_running`
+
+## 16. Ganti percakapan tidak boleh mencampur riwayat
+
+`Agent::set_session` mengosongkan window dan menghidrasi ulang dari SQLite.
+Jangan pernah memindahkan `session_id` tanpa memanggil `set_session`, dan jangan
+menyalin isi window antar sesi. Judul percakapan hanya diisi sekali
+(`title_from_first_message` dengan placeholder), agar judul pilihan pengguna
+tidak tertimpa turn berikutnya.
+
+- Uji: `switching_conversations_keeps_each_transcript_and_title`,
+  `titles_are_one_short_line`, `sessions_can_be_created_activated_and_deleted`,
+  `a_restart_reopens_the_last_conversation`
+
+## 17. Aset Web harus bisa diganti tanpa menunggu cache
+
+Aset di-embed ke binary dengan URL tetap, jadi jangan pernah menjawab dengan
+`max-age` panjang: kirim `no-cache` + `etag` dan dukung `304`, supaya HP yang
+sudah upgrade binary tidak menjalankan klien lama.
+
+- Uji: `assets_are_revalidated_instead_of_cached_for_a_day`

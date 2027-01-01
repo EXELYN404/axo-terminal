@@ -68,6 +68,9 @@ Opsional, mengaktifkan tool yang butuh layanan luar:
 | `GET/PUT /api/memory` | `MEMORY.md` / `USER.md` |
 | `GET /api/skills`, `GET /api/todos` | indeks skill, rencana kerja |
 | `GET /api/sessions`, `GET /api/sessions/{id}` | daftar & isi percakapan |
+| `POST /api/sessions` | mulai percakapan baru (langsung aktif) |
+| `POST /api/sessions/{id}/activate` | buka percakapan lama |
+| `DELETE /api/sessions/{id}` | hapus percakapan (409 bila sedang aktif) |
 | `POST /api/cancel` | hentikan turn yang sedang berjalan |
 | `GET /healthz` | liveness |
 
@@ -89,6 +92,7 @@ menghentikan turn: perintah `terminal` yang sedang jalan ikut dimatikan.
 | `spec/hermes-contract.json` | 60 skema tool + 10 konstanta prompt (dibekukan) |
 | `assets/axo-mascot/` | paket maskot asli (50 berkas) + `PROVENANCE.md` |
 | `assets/web/` | UI web: `index.html`, `app.css`, `app.js`, `companion-avatar.css` |
+| `.github/workflows/ci.yml` | CI: fmt, clippy, test, smoke, artefak rilis |
 | `scripts/build-termux.sh` | build Termux/Chromebook + pengingat setelan |
 | `scripts/dev/mock-llm.py` | model tiruan SSE untuk uji tanpa kunci API |
 | `scripts/dev/smoke-test.sh` | uji gate token, turn, pembatalan, endpoint |
@@ -113,12 +117,14 @@ Selesai dan siap pakai. Angka terukur ada di `docs/AUDIT-FINAL.md`:
   SQLite; budget token memangkas per request tanpa memutus pasangan
   `tool_calls`/`tool`.
 - TUI: maskot Axo beranimasi per fase (Idle, Thinking, Working, Waiting, Error).
-- Web: 11 endpoint, fase presence real-time lewat SSE, token wajib untuk bind
-  publik.
+- Web: 14 endpoint, fase presence real-time lewat SSE, token wajib untuk bind
+  publik, pemilih percakapan dengan riwayat yang dimuat dari SQLite.
 - Turn bisa dihentikan (tombol ■ di Web, `Esc` di TUI); perintah yang sedang
   jalan ikut dimatikan.
-- **133 uji lulus**, binary release 6,8 MB, RSS puncak **14,3 MB** pada 200 turn
-  berturut-turut dengan kompresi aktif.
+- **138 uji lulus** (`cargo test --workspace`); CI menjalankan fmt + clippy
+  `-D warnings` + test + smoke test di setiap push.
+- Binary release 6,8 MB, RSS puncak **14,3 MB** pada 200 turn berturut-turut
+  dengan kompresi aktif.
 - Panduan perangkat: `docs/TERMUX.md`.
 
 ## Lisensi dan atribusi

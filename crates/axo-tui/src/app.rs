@@ -222,7 +222,7 @@ impl Ui {
             } else {
                 self.phase.label().to_string()
             };
-            let title = vec![
+            let title = [
                 Line::from(Span::styled(
                     "AXO AGENT",
                     Style::default().fg(Color::Rgb(0xFF, 0xB6, 0xC1)).bold(),
@@ -237,9 +237,8 @@ impl Ui {
                 let mut spans = vec![Span::raw("  ")];
                 spans.extend(art_line.spans);
                 spans.push(Span::raw("   "));
-                match title.get(i) {
-                    Some(t) => spans.extend(t.spans.clone()),
-                    None => {}
+                if let Some(line) = title.get(i) {
+                    spans.extend(line.spans.clone());
                 }
                 text.push(Line::from(spans));
             }

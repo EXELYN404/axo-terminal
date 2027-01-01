@@ -88,6 +88,16 @@ impl Store {
         Ok(())
     }
 
+    /// Makes sure the row exists without touching an existing title.
+    pub fn ensure_session(&self, id: &str, placeholder: &str, now: i64) -> Result<(), MemoryError> {
+        self.conn.execute(
+            "INSERT INTO sessions (id, title, created_at, updated_at) VALUES (?1, ?2, ?3, ?3)
+             ON CONFLICT(id) DO NOTHING",
+            params![id, placeholder, now],
+        )?;
+        Ok(())
+    }
+
     pub fn create_session(&self, id: &str, title: &str, now: i64) -> Result<(), MemoryError> {
         self.conn.execute(
             "INSERT INTO sessions (id, title, created_at, updated_at) VALUES (?1, ?2, ?3, ?3)
@@ -184,13 +194,11 @@ impl Store {
             "DELETE FROM messages WHERE session_id = ?1",
             params![session_id],
         )?;
-        let mut seq = 1i64;
-        for msg in std::iter::once(summary).chain(tail.iter()) {
+        for (seq, msg) in (1i64..).zip(std::iter::once(summary).chain(tail.iter())) {
             tx.execute(
                 "INSERT INTO messages (session_id, seq, payload, created_at) VALUES (?1, ?2, ?3, ?4)",
                 params![session_id, seq, serde_json::to_string(msg)?, now],
             )?;
-            seq += 1;
         }
         tx.execute(
             "UPDATE sessions SET updated_at = ?2 WHERE id = ?1",
@@ -224,6 +232,31 @@ impl Store {
             out.push(row?);
         }
         Ok(out)
+    }
+
+    /// Removes a conversation and its transcript in one transaction.
+    pub fn delete_session(&self, id: &str) -> Result<(), MemoryError> {
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM messages WHERE session_id = ?1", params![id])?;
+        tx.execute("DELETE FROM sessions WHERE id = ?1", params![id])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Names a conversation after its first message, unless it already has a
+    /// title of its own.
+    pub fn title_from_first_message(
+        &self,
+        id: &str,
+        title: &str,
+        placeholder: &str,
+    ) -> Result<(), MemoryError> {
+        self.conn.execute(
+            "UPDATE sessions SET title = ?2
+             WHERE id = ?1 AND (title IS NULL OR title = '' OR title = ?3)",
+            params![id, title, placeholder],
+        )?;
+        Ok(())
     }
 
     pub fn kv_get(&self, key: &str) -> Result<Option<String>, MemoryError> {
@@ -273,6 +306,13 @@ impl MessageWindow {
         for message in messages {
             self.push(message);
         }
+    }
+
+    /// Drops the in-memory transcript (used when switching conversations) while
+    /// keeping the allocated ring buffer.
+    pub fn clear(&mut self) {
+        self.messages.clear();
+        self.evicted = 0;
     }
 
     pub fn messages(&self) -> &[ChatMessage] {

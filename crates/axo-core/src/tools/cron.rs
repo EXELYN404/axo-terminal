@@ -237,7 +237,7 @@ pub fn cron_matches(expression: &str, unix: i64) -> bool {
     let days = unix / 86_400;
     let (_year, month, day) = civil_from_days(days);
     let weekday = ((days + 4) % 7) as u32; // 1970-01-01 was a Thursday
-    let values = [minute, hour, day as u32, month as u32, weekday];
+    let values = [minute, hour, day, month, weekday];
     fields
         .iter()
         .zip(values)
