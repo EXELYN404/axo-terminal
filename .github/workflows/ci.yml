@@ -38,6 +38,11 @@ jobs:
           cargo build
           BIN=./target/debug/axo ./scripts/dev/smoke-test.sh
 
+      - name: TUI renders in a pseudo-terminal
+        run: |
+          python3 -m pip install --quiet pyte
+          python3 scripts/dev/tui-snapshot.py ./target/debug/axo --expect "AXO AGENT"
+
   release:
     name: release binary
     needs: check

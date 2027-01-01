@@ -95,6 +95,7 @@ menghentikan turn: perintah `terminal` yang sedang jalan ikut dimatikan.
 | `.github/workflows/ci.yml` | CI: fmt, clippy, test, smoke, artefak rilis |
 | `scripts/build-termux.sh` | build Termux/Chromebook + pengingat setelan |
 | `scripts/dev/mock-llm.py` | model tiruan SSE untuk uji tanpa kunci API |
+| `scripts/dev/tui-snapshot.py` | render TUI tanpa terminal (pyte) untuk cek banner/transcript |
 | `scripts/dev/soak.sh` | uji rendam: banyak turn + pembatalan, cek RSS bocor |
 | `scripts/dev/smoke-test.sh` | uji gate token, turn, pembatalan, endpoint |
 | `upstream/hermes-agent/` | salinan referensi MIT untuk audit |
