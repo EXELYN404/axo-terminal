@@ -137,7 +137,7 @@ impl LlmClient {
         let bytes = response.bytes_stream();
         let state = SseState {
             bytes: Box::pin(bytes),
-            buffer: String::new(),
+            buffer: Vec::new(),
             done: false,
         };
 
@@ -162,7 +162,9 @@ impl LlmClient {
                 }
                 match state.bytes.next().await {
                     Some(Ok(chunk)) => {
-                        state.buffer.push_str(&String::from_utf8_lossy(&chunk));
+                        // Bytes, not text: a provider may end a TCP chunk in the
+                        // middle of a multi-byte character.
+                        state.buffer.extend_from_slice(&chunk);
                     }
                     Some(Err(err)) => {
                         state.done = true;
@@ -170,7 +172,7 @@ impl LlmClient {
                     }
                     None => {
                         state.done = true;
-                        let frame = state.buffer.trim().to_string();
+                        let frame = String::from_utf8_lossy(&state.buffer).trim().to_string();
                         if frame.is_empty() {
                             return None;
                         }
@@ -192,18 +194,40 @@ impl LlmClient {
 
 struct SseState {
     bytes: Pin<Box<dyn Stream<Item = Result<bytes::Bytes, reqwest::Error>> + Send>>,
-    buffer: String,
+    buffer: Vec<u8>,
     done: bool,
 }
 
 impl SseState {
-    /// Splits one complete `\n\n`-delimited frame off the buffer.
+    /// Splits one complete frame off the buffer.
+    ///
+    /// Frames are separated by a blank line, which SSE allows as either `\n\n`
+    /// or `\r\n\r\n`. Decoding happens per frame, so a multi-byte character
+    /// split across network chunks is never mangled.
     fn take_frame(&mut self) -> Option<String> {
-        let idx = self.buffer.find("\n\n")?;
-        let frame = self.buffer[..idx].to_string();
-        self.buffer.drain(..idx + 2);
+        let (idx, skip) = frame_boundary(&self.buffer)?;
+        let frame = String::from_utf8_lossy(&self.buffer[..idx]).into_owned();
+        self.buffer.drain(..idx + skip);
         Some(frame)
     }
+}
+
+/// Position and length of the first blank-line separator.
+fn frame_boundary(buffer: &[u8]) -> Option<(usize, usize)> {
+    let lf = find(buffer, b"\n\n").map(|idx| (idx, 2));
+    let crlf = find(buffer, b"\r\n\r\n").map(|idx| (idx, 4));
+    match (lf, crlf) {
+        (Some(a), Some(b)) => Some(if a.0 <= b.0 { a } else { b }),
+        (Some(a), None) => Some(a),
+        (None, Some(b)) => Some(b),
+        (None, None) => None,
+    }
+}
+
+fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack
+        .windows(needle.len())
+        .position(|window| window == needle)
 }
 
 /// Parses one SSE frame. `Ok(None)` means keep-alive/comment with no deltas.

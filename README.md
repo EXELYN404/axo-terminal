@@ -95,6 +95,7 @@ menghentikan turn: perintah `terminal` yang sedang jalan ikut dimatikan.
 | `.github/workflows/ci.yml` | CI: fmt, clippy, test, smoke, artefak rilis |
 | `scripts/build-termux.sh` | build Termux/Chromebook + pengingat setelan |
 | `scripts/dev/mock-llm.py` | model tiruan SSE untuk uji tanpa kunci API |
+| `scripts/dev/soak.sh` | uji rendam: banyak turn + pembatalan, cek RSS bocor |
 | `scripts/dev/smoke-test.sh` | uji gate token, turn, pembatalan, endpoint |
 | `upstream/hermes-agent/` | salinan referensi MIT untuk audit |
 | `docs/` | `AUDIT-FINAL.md`, `TERMUX.md`, `AUDIT-TAHAP1.md`, `INVARIANTS.md`, `ARCHITECTURE.md` |
@@ -121,10 +122,10 @@ Selesai dan siap pakai. Angka terukur ada di `docs/AUDIT-FINAL.md`:
   publik, pemilih percakapan dengan riwayat yang dimuat dari SQLite.
 - Turn bisa dihentikan (tombol ■ di Web, `Esc` di TUI); perintah yang sedang
   jalan ikut dimatikan.
-- **138 uji lulus** (`cargo test --workspace`); CI menjalankan fmt + clippy
+- **143 uji lulus** (`cargo test --workspace`); CI menjalankan fmt + clippy
   `-D warnings` + test + smoke test di setiap push.
-- Binary release 6,8 MB, RSS puncak **14,3 MB** pada 200 turn berturut-turut
-  dengan kompresi aktif.
+- Binary release 6,8 MB, RSS puncak **14 MB** pada 600 turn + 100 pembatalan
+  (`scripts/dev/soak.sh`), kurva mendatar tanpa tren naik.
 - Panduan perangkat: `docs/TERMUX.md`.
 
 ## Lisensi dan atribusi

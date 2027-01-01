@@ -99,3 +99,20 @@ sehingga kompresi lebih sering dan transkrip lebih pendek.
 | proses mati saat layar mati | `termux-wake-lock`, dan matikan optimasi baterai untuk Termux |
 | `menolak bind 0.0.0.0:8787 tanpa token` | set `AXO_WEB_TOKEN`, atau bind `127.0.0.1` |
 | `Address already in use` | `pgrep -f "axo serve"` lalu hentikan proses lama |
+
+## Uji rendam (memori 24 jam)
+
+Setelah binary terpasang, jalankan uji rendam untuk memastikan konsumsi memori
+tidak naik seiring waktu:
+
+```bash
+TURNS=400 CANCELS=60 ./scripts/dev/soak.sh
+```
+
+Skrip ini menjalankan server dengan model tiruan, mengirim banyak turn dan
+pembatalan, lalu mencetak RSS setelah pemanasan, setelah semua turn, dan RSS
+puncak (`VmHWM`). Gagal (exit 1) bila puncak melewati `PEAK_BUDGET_KB`
+(bawaan 50 MB) atau RSS akhir tumbuh lebih dari dua kali baseline.
+
+Hasil acuan di x86_64 (`TURNS=600 CANCELS=100`): 10 MB setelah pemanasan,
+14 MB setelah 600 turn, 14 MB setelah 100 pembatalan, puncak 14 MB.

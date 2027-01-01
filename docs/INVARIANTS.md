@@ -204,3 +204,17 @@ Aset di-embed ke binary dengan URL tetap, jadi jangan pernah menjawab dengan
 sudah upgrade binary tidak menjalankan klien lama.
 
 - Uji: `assets_are_revalidated_instead_of_cached_for_a_day`
+
+## 18. Parser SSE: buffer byte, dekode per frame
+
+Jangan pernah menyimpan buffer stream sebagai `String` atau mendekode tiap chunk
+sendiri — provider boleh memotong karakter multibyte di tengah TCP chunk. Buffer
+berupa `Vec<u8>`, pemisah frame dikenali sebagai `\n\n` **atau** `\r\n\r\n`, dan
+dekode dilakukan setelah satu frame utuh. Jangan menunggu EOF untuk memparse:
+delta harus keluar saat frame tiba, kalau tidak streaming-nya hilang.
+
+- Uji: `a_character_split_across_chunks_survives`,
+  `crlf_frames_stream_instead_of_waiting_for_the_end`,
+  `crlf_frames_and_keepalives_are_understood`,
+  `a_tool_call_split_over_chunks_is_assembled`,
+  `a_provider_error_frame_becomes_a_clean_failure`

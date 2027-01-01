@@ -13,7 +13,7 @@ Setiap angka di bawah diukur di mesin ini, bukan perkiraan.
 | Budget token | estimasi 4 karakter/token, pemangkasan per request, tidak memotong pasangan `tool_calls`/`tool` |
 | TUI | maskot 5 fase beranimasi, spinner, label presence |
 | Web | 10 endpoint, 5 fase presence real-time lewat SSE |
-| Uji | **138 lulus** (100 core, 20 TUI, 18 web) |
+| Uji | **143 lulus** (105 core, 20 TUI, 18 web) |
 | Binary release | 6,8 MB, `opt-level=z`, LTO, `strip`, `panic=abort` |
 | RSS | diam 9,7 MB; puncak **14,3 MB** pada 200 turn berturut-turut dengan kompresi aktif |
 | Keamanan web | `/api/*` dijaga token; bind publik tanpa token ditolak saat start |
@@ -169,7 +169,7 @@ halaman dengan maskot, label fase, dan catatan pemakaian token.
 
 | Metrik | Nilai |
 |---|---|
-| `cargo test` | 138 lulus, 0 gagal |
+| `cargo test` | 143 lulus, 0 gagal |
 | Binary release | 6,8 MB (strip + LTO) |
 | RSS diam (server, tanpa turn) | 9,7 MB |
 | RSS puncak (200 turn, `AXO_CONTEXT_WINDOW=3000`) | **14,3 MB** |
@@ -319,3 +319,50 @@ sebagai artefak, dan melampirkannya ke GitHub Release. Temuan clippy lama
 (`explicit_counter_loop`, `manual_div_ceil`, dua `unnecessary_cast`,
 `unnecessary_sort_by`, `useless_vec`, `single_match`) dibersihkan agar gerbang
 `-D warnings` bisa dinyalakan.
+
+## 13. Ketahanan stream terhadap provider sungguhan
+
+Mock mengirim satu frame per field, jadi ia memaafkan parser yang ceroboh. Dua
+bug ditemukan dengan `crates/axo-core/tests/sse_robustness.rs`, yang menjalankan
+server TCP sungguhan (chunked encoding) dan mengirim stream yang nakal:
+
+1. **Karakter multibyte terpotong.** Buffer sebelumnya `String` dan setiap
+   chunk didekode sendiri, sehingga `🎉` atau `é` yang terbelah dua write menjadi
+   `U+FFFD`. Sekarang buffer berupa `Vec<u8>` dan dekode dilakukan per frame
+   (frame selalu berbatas newline ASCII, jadi tidak ada karakter yang terbelah).
+2. **Pemisah frame CRLF.** Pencarian hanya `\n\n`, padahal SSE mengizinkan
+   `\r\n\r\n`. Provider ber-CRLF membuat seluruh balasan baru diparse saat EOF
+   — tidak ada streaming sama sekali, hanya jawaban yang muncul sekaligus di
+   akhir. Sekarang kedua bentuk dikenali dan delta keluar saat tiba
+   (`crlf_frames_stream_instead_of_waiting_for_the_end`, gagal di kode lama).
+
+Uji lain menjaga hal yang sudah benar: keep-alive `: ping`, `event:` diabaikan,
+tool call terpecah tiga chunk tetap dirakit (`id`, `name`, argumen), dan frame
+`{"error":...}` menjadi `LlmError::Protocol` dengan pesan provider apa adanya.
+
+Bukti uji ini bergigi: dengan `crates/axo-core/src/llm.rs` dikembalikan ke versi
+lama, dua uji gagal; dengan versi baru, kelima uji lulus.
+
+## 14. Uji rendam memori
+
+`scripts/dev/soak.sh` menjalankan binary release, mengirim banyak turn lewat
+`/api/chat`, lalu seratus pembatalan (`/api/cancel`) di tengah stream — jalur
+paling mungkin menyisakan chunk buffer atau task yang bocor.
+
+Hasil x86_64, `TURNS=600 CANCELS=100`:
+
+| Titik ukur | RSS |
+|---|---|
+| setelah pemanasan | 10 MB |
+| 150 turn | 13 MB |
+| 300 turn | 13 MB |
+| 450 turn | 14 MB |
+| 600 turn | 14 MB |
+| setelah 100 pembatalan | 14 MB |
+| puncak (`VmHWM`) | 14 MB |
+
+Kurva mendatar setelah ~150 turn: tidak ada pertumbuhan seiring bertambahnya
+pekerjaan, yang merupakan tanda kebocoran.
+
+Skrip gagal bila puncak melewati 50 MB atau RSS akhir tumbuh lebih dari dua kali
+baseline, sehingga tren naik (indikasi kebocoran) tidak lolos diam-diam.
