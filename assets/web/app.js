@@ -178,6 +178,7 @@ function autoGrow() {
 let activeSession = null;
 
 function clearTranscript() {
+  hideSuggestions();
   for (const child of [...transcript.children]) {
     if (!child.classList.contains("daybreak")) child.remove();
   }
@@ -192,6 +193,37 @@ function greeting() {
   bubble("agent", EMPTY_GREETING);
   lastGroup = null;
   lastKind = null;
+  showSuggestions();
+}
+
+// Starter prompts, the way iOS apps offer a first tap instead of a blank box.
+const SUGGESTIONS = ["Lihat isi folder ini", "Jalankan tes", "Ringkas README"];
+
+let suggestions = null;
+
+function hideSuggestions() {
+  suggestions?.remove();
+  suggestions = null;
+}
+
+function showSuggestions() {
+  hideSuggestions();
+  suggestions = document.createElement("div");
+  suggestions.className = "suggestions";
+  for (const text of SUGGESTIONS) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "suggestion";
+    button.textContent = text;
+    button.addEventListener("click", () => {
+      input.value = text;
+      autoGrow();
+      form.requestSubmit();
+    });
+    suggestions.append(button);
+  }
+  transcript.append(suggestions);
+  scrollToEnd();
 }
 
 function renderMessage(message) {
@@ -417,6 +449,7 @@ form.addEventListener("submit", async (event) => {
   const message = input.value.trim();
   if (!message) return;
 
+  hideSuggestions();
   bubble("user", message);
   input.value = "";
   autoGrow();
@@ -453,6 +486,21 @@ stop.addEventListener("click", async () => {
     stop.disabled = false;
   }
 });
+
+// The mockup status bar shows a real clock, so it never looks frozen.
+const clockEl = document.getElementById("sb-time");
+
+function tickClock() {
+  if (!clockEl) return;
+  clockEl.textContent = new Date().toLocaleTimeString("id-ID", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
+tickClock();
+setInterval(tickClock, 20_000);
 
 input.addEventListener("input", autoGrow);
 input.addEventListener("keydown", (event) => {

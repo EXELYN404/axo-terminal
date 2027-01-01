@@ -19,6 +19,29 @@
   </head>
   <body>
     <div class="device">
+      <div class="status-bar" aria-hidden="true">
+        <span class="sb-time" id="sb-time">9:41</span>
+        <span class="sb-icons">
+          <svg class="sb-signal" viewBox="0 0 18 12" aria-hidden="true">
+            <rect x="0" y="8" width="3" height="4" rx="1" />
+            <rect x="5" y="5.5" width="3" height="6.5" rx="1" />
+            <rect x="10" y="3" width="3" height="9" rx="1" />
+            <rect x="15" y="0.5" width="3" height="11.5" rx="1" />
+          </svg>
+          <svg class="sb-wifi" viewBox="0 0 16 12" aria-hidden="true">
+            <path d="M8 11.2 5.9 8.9a3.1 3.1 0 0 1 4.2 0L8 11.2Z" />
+            <path d="M8 6.1c-1.4 0-2.7.5-3.7 1.4L2.9 6a7.6 7.6 0 0 1 10.2 0l-1.4 1.5A5.2 5.2 0 0 0 8 6.1Z" />
+            <path d="M8 2.1c-2.4 0-4.6.9-6.2 2.4L.4 3.1A11 11 0 0 1 15.6 3.1l-1.4 1.4A8.7 8.7 0 0 0 8 2.1Z" />
+          </svg>
+          <svg class="sb-battery" viewBox="0 0 26 12" aria-hidden="true">
+            <rect x="0.5" y="0.5" width="22" height="11" rx="3.2" fill="none" stroke="currentColor" opacity=".4" />
+            <rect x="2" y="2" width="15" height="8" rx="2" />
+            <path d="M24 4.2v3.6a2 2 0 0 0 0-3.6Z" opacity=".4" />
+          </svg>
+        </span>
+      </div>
+      <div class="dynamic-island" aria-hidden="true"></div>
+
       <div class="app">
         <header class="nav">
           <span class="avatar-ring axo-frame" id="axo-frame" data-phase="idle">
