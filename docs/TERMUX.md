@@ -41,12 +41,13 @@ dibangun CI:
 
 ```bash
 gh release download --repo EXELYN404/axo-terminal \
-  --pattern '*x86_64-unknown-linux-gnu.tar.gz' --dir /tmp/axo
+  --pattern '*x86_64-unknown-linux-gnu.tar.gz*' --dir /tmp/axo
 cd /tmp/axo && sha256sum -c *.sha256 && tar -xzf *.tar.gz
 install -m 0755 axo-*/axo ~/bin/axo   # atau ./axo langsung
 ```
 
-Arsipnya berisi `axo`, `README.md`, dan `TERMUX.md`. Untuk aarch64 (Termux)
+Pola diakhiri `*` supaya berkas `.sha256` ikut terunduh. Arsipnya berisi `axo`
+(6,9 MB), `README.md`, dan `TERMUX.md`. Untuk aarch64 (Termux)
 binary rilis belum tersedia — kompilasi di perangkat (bagian 1) atau salin hasil
 `./scripts/build-termux.sh`.
 
