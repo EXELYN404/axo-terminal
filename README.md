@@ -80,6 +80,11 @@ Model yang butuh kunci API menyebut nama variabelnya di `api_key_env`; selama
 variabel itu kosong, barisnya tampil "butuh kunci" dan penolakan datang dari
 server, bukan dari UI.
 
+`tools` mempersempit kontrak tool untuk model kecil: `true` (semua tool yang
+aktif), `false` (tanpa tool), atau daftar nama seperti `["terminal"]`. Skema
+tool ikut dihitung ulang di budget konteks, jadi memilih model 350M tidak lagi
+mengirim 3.600 token prompt yang membuatnya melantur.
+
 Grup `Uncensored` sengaja berdiri sendiri, tidak dicampur ke grup model umum:
 
 | Model | Endpoint | Catatan |

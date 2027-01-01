@@ -129,6 +129,9 @@ pub struct Agent<B: ChatBackend> {
     config: AgentConfig,
     system_prompt: String,
     tools_payload: Vec<Value>,
+    /// The schemas the contract gave at construction, restored when a model
+    /// that can use tools is picked again.
+    full_tools_payload: Vec<Value>,
     budget: Budget,
     /// Measured cost of the tool schemas, kept so the budget can be rebuilt.
     schema_tokens: usize,
@@ -180,6 +183,7 @@ impl<B: ChatBackend> Agent<B> {
             window: MessageWindow::default(),
             config,
             system_prompt,
+            full_tools_payload: tools_payload.clone(),
             tools_payload,
             budget,
             schema_tokens,
@@ -199,6 +203,51 @@ impl<B: ChatBackend> Agent<B> {
 
     /// Adopts the context window of a newly selected model and rebuilds the
     /// input budget around it.
+    /// Narrows the tool contract for small models that cannot follow it.
+    /// `None` restores everything the agent was built with.
+    pub fn set_tool_names(&mut self, names: Option<Vec<String>>) {
+        self.tools_payload = match names {
+            None => self.full_tools_payload.clone(),
+            Some(names) => self
+                .full_tools_payload
+                .iter()
+                .filter(|schema| {
+                    schema
+                        .pointer("/function/name")
+                        .and_then(Value::as_str)
+                        .map(|name| names.iter().any(|wanted| wanted == name))
+                        .unwrap_or(false)
+                })
+                .cloned()
+                .collect(),
+        };
+        self.schema_tokens = if self.tools_payload.is_empty() {
+            0
+        } else {
+            serde_json::to_string(&self.tools_payload)
+                .map(|json| crate::tokens::estimate_text(&json))
+                .unwrap_or(crate::tokens::TOOL_SCHEMA_TOKENS)
+        };
+        self.budget = Budget::new(
+            self.config.context_window,
+            crate::tokens::RESERVE_OUTPUT_TOKENS,
+        )
+        .with_tool_schemas(self.schema_tokens);
+    }
+
+    pub fn tools_enabled(&self) -> bool {
+        !self.tools_payload.is_empty()
+    }
+
+    pub fn tool_names(&self) -> Vec<String> {
+        self.tools_payload
+            .iter()
+            .filter_map(|schema| schema.pointer("/function/name"))
+            .filter_map(Value::as_str)
+            .map(str::to_string)
+            .collect()
+    }
+
     pub fn set_context_window(&mut self, window: usize) {
         if window == 0 || window == self.config.context_window {
             return;
@@ -587,6 +636,31 @@ mod tests {
             "s1",
             AgentConfig::default(),
         )
+    }
+
+    #[tokio::test]
+    async fn the_tool_contract_can_be_switched_off_and_back_on() {
+        let dir = std::env::temp_dir().join(format!("axo-agent-tools-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut agent = agent_with(Vec::new(), &dir);
+        let full = agent.tools_payload.len();
+        assert!(full > 0);
+        let schemas = agent.budget().tool_schema_tokens;
+
+        agent.set_tool_names(Some(vec![]));
+        assert!(!agent.tools_enabled());
+        assert_eq!(agent.tools_payload.len(), 0);
+        assert_eq!(agent.budget().tool_schema_tokens, 0);
+
+        agent.set_tool_names(Some(vec!["terminal".into()]));
+        assert_eq!(agent.tool_names(), vec!["terminal".to_string()]);
+
+        agent.set_tool_names(None);
+        assert!(agent.tools_enabled());
+        assert_eq!(agent.tools_payload.len(), full);
+        assert_eq!(agent.budget().tool_schema_tokens, schemas);
+        assert_eq!(agent.tool_names().len(), full);
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[tokio::test]

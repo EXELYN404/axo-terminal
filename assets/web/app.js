@@ -390,6 +390,13 @@ function findModel(id) {
   return flatModels().find((model) => model.id === id) ?? null;
 }
 
+/// A model entry may narrow the tool contract: true, false, or a name list.
+function toolHint(model) {
+  if (model.tools === false) return "tanpa tool";
+  if (Array.isArray(model.tools)) return `tool: ${model.tools.join(", ")}`;
+  return "";
+}
+
 function renderModelCard() {
   const model = findModel(activeModelId);
   if (!model) {
@@ -431,7 +438,9 @@ function renderModelGroups() {
       const title = document.createElement("strong");
       title.textContent = model.label;
       const note = document.createElement("small");
-      note.textContent = model.note || model.base_url;
+      note.textContent = [model.note || model.base_url, toolHint(model)]
+        .filter(Boolean)
+        .join(" · ");
       text.append(title, note);
       if (model.hf_repo) {
         const repo = document.createElement("code");

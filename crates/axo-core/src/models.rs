@@ -33,6 +33,43 @@ pub struct ModelEntry {
     /// Env var that must hold a key before the model can answer.
     #[serde(default)]
     pub api_key_env: Option<String>,
+    /// Small models drown in 60 schemas, so an entry can narrow the contract:
+    /// `true` keeps every enabled tool, `false` sends none, and a list sends
+    /// only those names.
+    #[serde(default)]
+    pub tools: ToolScope,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ToolScope {
+    All(bool),
+    Only(Vec<String>),
+}
+
+impl Default for ToolScope {
+    fn default() -> Self {
+        ToolScope::All(true)
+    }
+}
+
+impl ToolScope {
+    /// `None` means "every tool the agent was built with".
+    pub fn names(&self) -> Option<Vec<String>> {
+        match self {
+            ToolScope::All(true) => None,
+            ToolScope::All(false) => Some(Vec::new()),
+            ToolScope::Only(names) => Some(names.clone()),
+        }
+    }
+
+    pub fn label(&self) -> String {
+        match self {
+            ToolScope::All(true) => "semua tool".into(),
+            ToolScope::All(false) => "tanpa tool".into(),
+            ToolScope::Only(names) => format!("tool: {}", names.join(", ")),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -152,6 +189,7 @@ mod tests {
                 hf_repo: None,
                 quant: None,
                 api_key_env: None,
+                tools: ToolScope::All(true),
             },
         );
         assert!(catalog.find("mistral-small").is_some());

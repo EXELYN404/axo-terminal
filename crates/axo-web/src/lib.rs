@@ -44,7 +44,7 @@ use axo_core::agent::{Agent, AgentError, TurnObserver};
 use axo_core::cancel::CancelToken;
 use axo_core::llm::LlmClient;
 use axo_core::memory::{MemoryFiles, Store};
-use axo_core::models::{Catalog, ModelEntry};
+use axo_core::models::{Catalog, ModelEntry, ToolScope};
 use axo_core::presence::Phase;
 use axo_core::tools::ToolResult;
 
@@ -66,6 +66,9 @@ struct Assets;
 #[derive(Clone)]
 pub struct AppState {
     pub agent: Arc<Mutex<Agent<LlmClient>>>,
+    /// The same client the agent holds. Switching models through this handle
+    /// touches only the shared config, so it never waits for a running turn.
+    pub client: LlmClient,
     /// The model the next turn goes to; swapped by `/api/models/select`.
     pub model: Arc<Mutex<String>>,
     /// Groups and entries offered by the picker.
@@ -349,6 +352,7 @@ struct ModelView {
     note: String,
     hf_repo: Option<String>,
     quant: Option<String>,
+    tools: ToolScope,
     active: bool,
     status: Probe,
 }
@@ -375,6 +379,7 @@ async fn models(State(state): State<AppState>) -> Json<Vec<GroupView>> {
                 note: entry.note.clone(),
                 hf_repo: entry.hf_repo.clone(),
                 quant: entry.quant.clone(),
+                tools: entry.tools.clone(),
                 active: entry.id == active,
                 status: probe_model(&state, entry).await,
             });
@@ -449,16 +454,27 @@ async fn select_model(State(state): State<AppState>, Json(body): Json<SelectMode
         )
             .into_response();
     }
-    let mut agent = state.agent.lock().await;
-    agent
-        .backend()
+    if state.cancel.lock().await.is_some() {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({
+                "error": "masih ada giliran berjalan — tekan stop dulu, lalu ganti model"
+            })),
+        )
+            .into_response();
+    }
+
+    state
+        .client
         .set_model(entry.id.clone(), entry.base_url.clone());
     if let Some(env) = entry.api_key_env.as_deref() {
         if let Ok(key) = std::env::var(env) {
-            agent.backend().set_api_key(key);
+            state.client.set_api_key(key);
         }
     }
+    let mut agent = state.agent.lock().await;
     agent.set_context_window(entry.context_window);
+    agent.set_tool_names(entry.tools.names());
     let _ = agent.store().kv_set(ACTIVE_MODEL_KEY, &entry.id);
     drop(agent);
     *state.model.lock().await = entry.id.clone();
@@ -869,6 +885,7 @@ pub async fn serve(options: ServeOptions, client: LlmClient) -> anyhow::Result<(
     let active = restore_model(&mut agent, &catalog);
 
     let state = AppState {
+        client: agent.backend().clone(),
         agent: Arc::new(Mutex::new(agent)),
         model: Arc::new(Mutex::new(active)),
         catalog: Arc::new(Mutex::new(catalog)),
@@ -925,6 +942,7 @@ fn catalog_for(home: &std::path::Path, started_with: &str, current: String) -> C
                 hf_repo: None,
                 quant: None,
                 api_key_env: None,
+                tools: axo_core::models::ToolScope::All(true),
             },
         );
     }
@@ -954,6 +972,7 @@ fn restore_model(agent: &mut Agent<LlmClient>, catalog: &Catalog) -> String {
         .backend()
         .set_model(entry.id.clone(), entry.base_url.clone());
     agent.set_context_window(entry.context_window);
+    agent.set_tool_names(entry.tools.names());
     tracing::info!("resumed with model {id}");
     id
 }
@@ -1021,8 +1040,10 @@ mod tests {
             "web",
             axo_core::AgentConfig::default(),
         );
+        let shared = agent.backend().clone();
         agent.hydrate().unwrap();
         AppState {
+            client: shared,
             agent: Arc::new(Mutex::new(agent)),
             model: Arc::new(Mutex::new("model".to_string())),
             catalog: Arc::new(Mutex::new(Catalog::bundled())),
@@ -1458,6 +1479,69 @@ mod tests {
             agent.store().kv_get(ACTIVE_MODEL_KEY).unwrap().as_deref(),
             Some("LFM2.5-350M-Uncensored-i1"),
             "the choice has to survive a restart"
+        );
+    }
+
+    #[tokio::test]
+    async fn switching_is_refused_while_a_turn_runs() {
+        let state = state();
+        *state.cancel.lock().await = Some(CancelToken::new());
+        let response = select_model(
+            State(state.clone()),
+            Json(SelectModel {
+                id: "LFM2.5-350M-Uncensored-i1".into(),
+            }),
+        )
+        .await;
+        assert_eq!(
+            response.status(),
+            StatusCode::CONFLICT,
+            "the picker must answer instead of waiting on the turn"
+        );
+        assert_eq!(*state.model.lock().await, "model");
+    }
+
+    #[tokio::test]
+    async fn the_uncensored_model_narrows_the_tool_contract() {
+        let state = state();
+        select_model(
+            State(state.clone()),
+            Json(SelectModel {
+                id: "LFM2.5-350M-Uncensored-i1".into(),
+            }),
+        )
+        .await;
+        let agent = state.agent.lock().await;
+        assert_eq!(
+            agent.tool_names(),
+            vec!["terminal".to_string()],
+            "a 350M model is only asked to run one tool"
+        );
+        drop(agent);
+
+        select_model(
+            State(state.clone()),
+            Json(SelectModel {
+                id: "qwen2.5-7b-instruct".into(),
+            }),
+        )
+        .await;
+        let agent = state.agent.lock().await;
+        assert!(
+            agent.tool_names().len() > 1,
+            "the full contract comes back with a bigger model"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_state_handle_and_the_agent_share_one_client() {
+        let state = state();
+        state.client.set_model("lain", "http://127.0.0.1:9999/v1");
+        let agent = state.agent.lock().await;
+        assert_eq!(agent.backend().config().model, "lain");
+        assert_eq!(
+            agent.backend().config().base_url,
+            "http://127.0.0.1:9999/v1"
         );
     }
 
