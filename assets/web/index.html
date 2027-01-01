@@ -2,48 +2,91 @@
 <html lang="id">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1"
+    />
     <title>AXO AGENT</title>
-    <meta name="theme-color" content="#FFB6C1" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f2f7" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="AXO AGENT" />
+    <meta name="color-scheme" content="light dark" />
     <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/assets/axo-mascot.png" />
     <link rel="stylesheet" href="/assets/companion-avatar.css" />
     <link rel="stylesheet" href="/assets/app.css" />
   </head>
   <body>
-    <header class="topbar">
-      <a class="brand" href="/">
-        <span class="axo-frame">
-          <span class="companion-avatar motion-keep alive" id="axo" aria-hidden="true">
-            <span class="companion-body"></span>
-            <span class="companion-face"><i></i><i></i><b></b></span>
-            <span class="companion-headphones"></span>
-            <span class="companion-laptop"></span>
+    <div class="device">
+      <div class="app">
+        <header class="nav">
+          <span class="avatar-ring axo-frame" id="axo-frame" data-phase="idle">
+            <span class="avatar" id="axo"><span class="companion-avatar motion-keep alive" aria-hidden="true">
+  <span class="companion-body"></span>
+  <span class="companion-face"><i></i><i></i><b></b></span>
+  <span class="companion-headphones"></span>
+  <span class="companion-laptop"></span>
+</span></span>
           </span>
-        </span>
-        <span class="brand-text">
-          <strong>AXO AGENT</strong>
-          <small id="phase">idle</small>
-        </span>
-      </a>
-      <div class="sessions">
-        <select id="session-list" aria-label="Percakapan"></select>
-        <button id="new-session" type="button" aria-label="Percakapan baru" title="Percakapan baru">+</button>
+          <div class="nav-title">
+            <strong>AXO AGENT</strong>
+            <span class="status" id="phase" data-phase="idle">siap</span>
+          </div>
+          <div class="nav-actions">
+            <button id="open-sessions" class="icon-btn" type="button" aria-label="Daftar percakapan">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 7h16M4 12h16M4 17h10" />
+              </svg>
+            </button>
+            <button id="new-session" class="icon-btn" type="button" aria-label="Percakapan baru">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+            </button>
+          </div>
+        </header>
+
+        <main id="transcript" class="transcript" aria-live="polite">
+          <div class="daybreak">Hari ini</div>
+        </main>
+
+        <form id="composer" class="composer">
+          <div class="composer-field">
+            <textarea
+              id="prompt"
+              rows="1"
+              placeholder="Pesan"
+              autocomplete="off"
+              enterkeyhint="send"
+              aria-label="Tulis pesan"
+            ></textarea>
+            <button id="send" class="send" type="submit" aria-label="Kirim">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 19V5M6 11l6-6 6 6" />
+              </svg>
+            </button>
+            <button id="stop" class="stop" type="button" aria-label="Hentikan turn" hidden>
+              <span></span>
+            </button>
+          </div>
+        </form>
       </div>
-    </header>
 
-    <main id="transcript" class="transcript" aria-live="polite">
-      <article class="msg agent">
-        <span class="who">AXO AGENT</span>
-        <div class="bubble">Halo. Saya AXO AGENT, agen terminal berbasis Hermes. Tanyakan apa saja.</div>
-      </article>
-    </main>
+      <div class="home-indicator" aria-hidden="true"></div>
 
-    <form id="composer" class="composer">
-      <textarea id="prompt" rows="1" placeholder="Tulis pesan…" autocomplete="off"></textarea>
-      <button id="stop" class="stop" type="button" aria-label="Hentikan turn" hidden>■</button>
-      <button id="send" type="submit" aria-label="Kirim">↑</button>
-    </form>
+      <div class="sheet" id="sessions-sheet" data-open="false" aria-hidden="true">
+        <div class="sheet-backdrop" data-close></div>
+        <section class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+          <span class="grabber" aria-hidden="true"></span>
+          <div class="sheet-head">
+            <h2 id="sheet-title">Percakapan</h2>
+            <button class="sheet-done" type="button" data-close>Selesai</button>
+          </div>
+          <div class="sheet-list" id="session-list"></div>
+        </section>
+      </div>
+    </div>
 
     <script src="/assets/app.js" type="module"></script>
   </body>

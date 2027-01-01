@@ -64,7 +64,11 @@ Opsional, mengaktifkan tool yang butuh layanan luar:
 
 ## Endpoint Web
 
-`axo serve` menyajikan halaman chat dan API-nya dari satu binary:
+`axo serve` menyajikan halaman chat dan API-nya dari satu binary. Antarmukanya
+mengikuti bahasa desain iOS: bilah navigasi tembus pandang, gelembung iMessage
+(biru untuk Anda, abu-abu untuk Axo), indikator mengetik, kapsul untuk tool,
+sheet percakapan dari bawah, mode gelap otomatis, dan bingkai iPhone saat
+dibuka di layar lebar.
 
 | Endpoint | Isi |
 |---|---|
