@@ -13,7 +13,7 @@ set -u
 
 MODEL=${MODEL:?set MODEL to a .gguf path}
 PORT=${PORT:-8975}
-# Hermes' tool catalogue alone is ~30k tokens, so a small context cannot hold the
+# The full tool catalogue alone is ~30k tokens, so a small context cannot hold the
 # real request. The quantised KV cache keeps 32k affordable.
 CTX=${CTX:-32768}
 THREADS=${THREADS:-$(nproc)}

@@ -7,9 +7,11 @@ Setiap butir punya uji yang menjaganya; jalankan `cargo test` sebelum commit.
 ## 1. Skema JSON tool tidak boleh berubah
 
 Nama tool, deskripsi, `parameters`, `required`, dan `max_result_size_chars`
-berasal dari `spec/hermes-contract.json`, yang dihasilkan dari registry Hermes
-asli (`scripts/hermes/extract_contract.py`). Dilarang mengedit JSON itu dengan
-tangan; regenerasi lalu diff.
+berasal dari `spec/axo-contract.json`, yang dihasilkan dari registry upstream
+asli (`scripts/upstream/extract_contract.py`). Dilarang mengedit JSON itu dengan
+tangan; regenerasi lalu diff. Nama merek upstream tidak pernah sampai ke model
+atau layar: `contract::rebrand()` menulis ulang setiap string saat kontrak
+dimuat (lihat butir 3).
 
 - Uji: `crates/axo-core/src/contract.rs` → `carries_every_upstream_tool`,
   `tool_schemas_are_object_schemas`, `terminal_contract_is_untouched`,
@@ -21,28 +23,41 @@ tangan; regenerasi lalu diff.
 
 `role`, `content`, `tool_calls`, `tool_call_id`, `function.arguments`,
 `finish_reason`, `data:` (SSE). Ini protokol, bukan branding. Rebranding hanya
-boleh menyentuh: nama CLI (`axo`), banner, judul UI, teks log tampilan, dan satu
-kalimat identitas di system prompt.
+boleh menyentuh: nama CLI (`axo`), banner, judul UI, teks log tampilan, dan teks
+prompt yang dibaca model.
 
 - Uji: `crates/axo-core/src/message.rs` → `tool_result_keeps_protocol_field_names`,
   `assistant_tool_calls_follow_the_openai_shape`,
   `streamed_fragments_reassemble_into_one_call`, `parallel_calls_stay_separate`
 - Uji: `crates/axo-core/src/llm.rs` → `parses_text_and_tool_deltas`
 
-## 3. Teks reasoning prompt tidak boleh dipangkas
+## 3. Teks reasoning prompt tidak boleh dipangkas, nama upstream tidak boleh lolos
 
 Semua konstanta prompt (`DEFAULT_AGENT_IDENTITY`, `MEMORY_GUIDANCE`,
 `USER_PROFILE_GUIDANCE`, `SKILLS_GUIDANCE`, `SESSION_SEARCH_GUIDANCE`,
-`HERMES_AGENT_HELP_GUIDANCE`, `CRON_PROACTIVE_GUIDANCE*`, `DEFAULT_SOUL_MD`)
-disalin dari kontrak. Satu-satunya suntingan: kalimat identitas.
+`AXO_AGENT_HELP_GUIDANCE`, `CRON_PROACTIVE_GUIDANCE*`, `DEFAULT_SOUL_MD`)
+disalin dari kontrak. Kalimat perilaku tidak boleh dipangkas.
 
-```diff
-- You are Hermes Agent, built by Nous Research.
-+ You are AXO AGENT, built on Hermes Agent by Nous Research.
-```
+Yang diganti hanya nama: `contract::rebrand()` menulis ulang, sekali saat
+kontrak dimuat, seluruh kemunculan merek upstream di deskripsi tool, schema
+`parameters`, kunci prompt, dan isi prompt.
 
-- Uji: `crates/axo-core/src/prompt.rs` → `identity_is_rebranded_but_reasoning_is_not`
-  (membandingkan ekor string byte-per-byte), `tiers_join_in_hermes_order`,
+| Dari upstream | Menjadi |
+|---|---|
+| `Hermes Agent` | `AXO AGENT` |
+| `Hermes` / `hermes` | `AXO` / `axo` |
+| `~/.hermes` | `~/.axo` |
+| `HERMES_*` | `AXO_*` |
+| `hermes-agent` | `axo-terminal` |
+| `built by Nous Research.` | `a terminal agent.` |
+
+Blok bantuan upstream (`*_AGENT_HELP_GUIDANCE`) diganti utuh dengan teks AXO
+karena isinya menjelaskan setelan dan pane yang tidak ada di build ini.
+
+- Uji: `crates/axo-core/src/contract.rs` → `no_upstream_brand_reaches_the_model`,
+  `rebrand_is_idempotent`; `crates/axo-core/src/prompt.rs` →
+  `identity_names_axo_and_keeps_the_reasoning`,
+  `no_upstream_brand_survives_in_the_prompt`, `tiers_join_in_contract_order`,
   `guidance_follows_the_enabled_tools`, `soul_overrides_identity`
 
 ## 4. Memori persisten wajib tetap hidup

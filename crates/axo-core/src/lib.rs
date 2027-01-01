@@ -3,7 +3,7 @@
 //! The intelligence of this crate is Hermes Agent's, not ours: the tool JSON
 //! Schemas, the system-prompt wording, the persistent-memory files
 //! (MEMORY.md / USER.md) and the context-compaction policy are carried
-//! verbatim from `NousResearch/hermes-agent` (MIT). See `spec/hermes-contract.json`
+//! verbatim from `NousResearch/hermes-agent` (MIT). See `spec/axo-contract.json`
 //! and `docs/INVARIANTS.md` before changing anything in this crate.
 
 pub mod agent;

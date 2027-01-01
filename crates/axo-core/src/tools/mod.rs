@@ -6,7 +6,7 @@
 //! cannot balloon the context.
 //!
 //! Dispatch is exhaustive on purpose: `every_contract_tool_is_dispatched` walks
-//! all 60 tools from `spec/hermes-contract.json` and fails if any of them falls
+//! all 60 tools from `spec/axo-contract.json` and fails if any of them falls
 //! through to "unknown tool". Tools that need a desktop session that this
 //! runtime does not have say so explicitly (`desktop::capability`) instead of
 //! pretending to work.

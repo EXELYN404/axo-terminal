@@ -1,6 +1,6 @@
 //! AXO AGENT terminal UI.
 //!
-//! The layout is Hermes' TUI layout; the header is Axo in block art.
+//! Header, transcript, composer and footer; the header is Axo in block art.
 
 pub mod app;
 pub mod banner;

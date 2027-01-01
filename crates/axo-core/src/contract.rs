@@ -1,9 +1,13 @@
-//! The Hermes contract, embedded at compile time.
+//! The tool contract, embedded at compile time.
 //!
-//! `spec/hermes-contract.json` is produced by `scripts/hermes/extract_contract.py`
-//! from upstream Hermes' own tool registry, so the schemas below are the exact
-//! bytes the model was tuned against. Nothing here may be hand-edited: regenerate
-//! the JSON and diff it instead.
+//! `spec/axo-contract.json` is a frozen fixture extracted from the upstream
+//! Hermes Agent registry by `scripts/upstream/extract_contract.py`, so the
+//! schemas below are the exact bytes the model was tuned against. Nothing here
+//! may be hand-edited: regenerate the JSON and diff it instead.
+//!
+//! Upstream brand names are rewritten at load time by [`rebrand`], so the
+//! fixture stays byte-identical to what the extractor produced while the model
+//! and the screen only ever see AXO.
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -11,7 +15,45 @@ use std::sync::OnceLock;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
-const CONTRACT_JSON: &str = include_str!("../../../spec/hermes-contract.json");
+const CONTRACT_JSON: &str = include_str!("../../../spec/axo-contract.json");
+
+/// Upstream names a user or the model could otherwise read, longest first so
+/// "Hermes Agent" never degrades into "AXO Agent".
+const RENAMES: &[(&str, &str)] = &[
+    ("hermes-agent", "axo-terminal"),
+    ("hermes_tools", "axo_tools"),
+    ("~/.hermes", "~/.axo"),
+    ("HERMES_", "AXO_"),
+    ("Hermes's", "AXO's"),
+    ("Hermes Agent", "AXO AGENT"),
+    ("Hermes", "AXO"),
+    ("hermes", "axo"),
+    ("built by Nous Research.", "a terminal agent."),
+];
+
+/// Rewrites every upstream name in one string. Idempotent.
+pub fn rebrand(text: &str) -> String {
+    let mut out = text.to_string();
+    for (from, to) in RENAMES {
+        if out.contains(from) {
+            out = out.replace(from, to);
+        }
+    }
+    out
+}
+
+fn rebrand_value(value: &mut Value) {
+    match value {
+        Value::String(text) => *text = rebrand(text),
+        Value::Array(items) => items.iter_mut().for_each(rebrand_value),
+        Value::Object(map) => map.values_mut().for_each(rebrand_value),
+        _ => {}
+    }
+}
+
+/// Replaces the upstream help block, which describes settings and panes this
+/// build does not have.
+const HELP_GUIDANCE: &str = "When the user asks what you can do, answer from what this build actually supports: the tools listed above, saved conversations, the memory files and the skills index. Do not describe settings, panes or screens you cannot see.";
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Upstream {
@@ -51,7 +93,23 @@ static CONTRACT: OnceLock<Contract> = OnceLock::new();
 /// unit test catches long before a release build.
 pub fn contract() -> &'static Contract {
     CONTRACT.get_or_init(|| {
-        serde_json::from_str(CONTRACT_JSON).expect("embedded hermes-contract.json is valid")
+        let mut parsed: Contract =
+            serde_json::from_str(CONTRACT_JSON).expect("embedded axo-contract.json is valid");
+        for tool in &mut parsed.tools {
+            tool.description = rebrand(&tool.description);
+            rebrand_value(&mut tool.parameters);
+            let mut extra = Value::Object(std::mem::take(&mut tool.schema_extra));
+            rebrand_value(&mut extra);
+            tool.schema_extra = extra.as_object().cloned().unwrap_or_default();
+        }
+        parsed.prompts = std::mem::take(&mut parsed.prompts)
+            .into_iter()
+            .map(|(key, value)| (rebrand(&key), rebrand(&value)))
+            .collect();
+        parsed
+            .prompts
+            .insert("AXO_AGENT_HELP_GUIDANCE".into(), HELP_GUIDANCE.into());
+        parsed
     })
 }
 
@@ -67,7 +125,7 @@ pub fn prompt(name: &str) -> Option<&'static str> {
     contract().prompts.get(name).map(String::as_str)
 }
 
-/// The `tools` payload for a chat-completions request: exactly Hermes' shape,
+/// The `tools` payload for a chat-completions request: exactly upstream's shape,
 /// `{"type": "function", "function": {"name", "description", "parameters"}}`.
 pub fn tools_payload(names: &[&str]) -> Vec<Value> {
     tools()
@@ -157,6 +215,35 @@ mod tests {
         let memory = prompt("MEMORY_GUIDANCE").expect("memory guidance");
         assert!(memory.contains("Memory is the narrow exception"));
         assert!(prompt("SKILLS_GUIDANCE").unwrap().contains("skill_manage"));
+    }
+
+    #[test]
+    fn no_upstream_brand_reaches_the_model() {
+        for t in tools() {
+            let blob = json!({
+                "description": t.description,
+                "parameters": t.parameters,
+                "extra": t.schema_extra,
+            })
+            .to_string()
+            .to_lowercase();
+            assert!(!blob.contains("hermes"), "{} still leaks upstream", t.name);
+        }
+        for (key, value) in &contract().prompts {
+            assert!(!key.to_lowercase().contains("hermes"), "prompt key {key}");
+            assert!(!value.to_lowercase().contains("hermes"), "prompt {key}");
+            assert!(
+                !value.contains("Nous Research"),
+                "prompt {key} still credits upstream"
+            );
+        }
+    }
+
+    #[test]
+    fn rebrand_is_idempotent() {
+        let once = rebrand("Hermes Agent runs ~/.hermes with HERMES_KANBAN_DB.");
+        assert_eq!(once, "AXO AGENT runs ~/.axo with AXO_KANBAN_DB.");
+        assert_eq!(rebrand(&once), once);
     }
 
     #[test]

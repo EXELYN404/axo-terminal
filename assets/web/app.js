@@ -187,7 +187,7 @@ function clearTranscript() {
   typing = null;
 }
 
-const EMPTY_GREETING = "Halo. Saya AXO AGENT, agen terminal berbasis Hermes. Tanyakan apa saja.";
+const EMPTY_GREETING = "Halo. Saya AXO AGENT, agen terminal. Tanyakan apa saja.";
 
 function greeting() {
   bubble("agent", EMPTY_GREETING);

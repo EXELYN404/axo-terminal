@@ -29,8 +29,8 @@ c95675790e2ae1ffd333823613bf0f857d9da3a5, licensed under the MIT License:
 
 What is derived from Hermes Agent:
 
-  - spec/hermes-contract.json — the JSON Schema of 60 tools, extracted from
-    upstream's own tool registry by scripts/hermes/extract_contract.py
+  - spec/axo-contract.json — the JSON Schema of 60 tools, extracted from
+    upstream's own tool registry by scripts/upstream/extract_contract.py
   - the wording of the system-prompt constants in
     crates/axo-core/src/prompt.rs (only the agent's name is changed)
   - the shape of the agentic loop and the context-compaction policy in

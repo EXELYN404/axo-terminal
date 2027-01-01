@@ -1,6 +1,6 @@
 //! Tools that need a desktop session AXO does not have.
 //!
-//! Hermes ships with a desktop app: a browser it drives over CDP, panes it
+//! The upstream build ships a desktop app: a browser it drives over CDP, panes it
 //! focuses, previews it annotates, a beats onboarding, a connector catalogue.
 //! None of that exists in a single terminal binary on a phone, so the honest
 //! answer is a precise refusal: which capability is missing and what to install
@@ -47,24 +47,24 @@ fn reason(name: &str) -> &'static str {
         "computer_use" => "needs a GUI session with accessibility APIs (macOS/Windows desktop); not available on Android or a headless Linux box",
         "annotate_preview" | "desktop_preview" | "drive_preview" | "focus_pane" | "gui_tour"
         | "read_window_below" | "show_tip" | "set_theme" | "react_to_message" => {
-            "controls the Hermes desktop preview window; this build has no window to control"
+            "controls the desktop preview window; this build has no window to control"
         }
         "close_terminal" | "read_terminal" => {
-            "reads the Hermes desktop terminal pane; use the `terminal` and `process_manage` tools instead"
+            "reads a desktop terminal pane; use the `terminal` and `process_manage` tools instead"
         }
-        "desktop_project" => "opens projects in the Hermes desktop app; use `terminal` with a workdir instead",
-        "manage_catalog" => "edits the Hermes desktop model catalogue; set AXO_MODEL / AXO_BASE_URL instead",
+        "desktop_project" => "opens projects in a desktop app; use `terminal` with a workdir instead",
+        "manage_catalog" => "edits a desktop model catalogue; set AXO_MODEL / AXO_BASE_URL instead",
         "manage_connections" => {
             "manages desktop connector accounts; pass credentials as environment variables instead"
         }
         "setup_beat" => "part of the desktop onboarding tour, which this build does not run",
-        _ => "requires the Hermes desktop session",
+        _ => "requires a desktop session",
     }
 }
 
 pub(super) fn capability(name: &str, args: &Value) -> ToolOutcome {
     if name == "clarify" {
-        // Headless: there is nobody to ask mid-turn. Hermes falls back to the
+        // Headless: there is nobody to ask mid-turn. Upstream falls back to the
         // model's own judgement in that case, and so do we.
         let questions = args
             .get("questions")

@@ -1,22 +1,13 @@
-//! System-prompt assembly, keeping Hermes' three tiers.
+//! System-prompt assembly, in three tiers.
 //!
-//! Hermes assembles the prompt as `stable` → `context` → `volatile` so that a
-//! provider's longest-prefix cache stays warm across turns. The wording of
-//! every guidance block comes from `spec/hermes-contract.json`; the only edit
-//! AXO makes is the agent's name in the identity sentence.
+//! The prompt is assembled as `stable` → `context` → `volatile` so that a
+//! provider's longest-prefix cache stays warm across turns. Every block comes
+//! from the contract, which is already rebranded by [`crate::contract::rebrand`],
+//! so the assistant only ever hears its own name.
 
-use crate::contract::{prompt, tools};
+use crate::contract::{prompt, rebrand, tools};
 
 pub const AXO_NAME: &str = "AXO AGENT";
-/// Upstream's first sentence, replaced so the assistant knows the name it was
-/// launched under. The behavioural spec that follows is never touched.
-const HERMES_IDENTITY_OPENING: &str = "You are Hermes Agent, built by Nous Research.";
-const AXO_IDENTITY_OPENING: &str = "You are AXO AGENT, built on Hermes Agent by Nous Research.";
-
-/// Rebrands only the identity sentence.
-pub fn rebrand_identity(text: &str) -> String {
-    text.replacen(HERMES_IDENTITY_OPENING, AXO_IDENTITY_OPENING, 1)
-}
 
 #[derive(Debug, Clone, Default)]
 pub struct PromptInputs {
@@ -43,7 +34,7 @@ pub struct SystemPrompt {
 }
 
 impl SystemPrompt {
-    /// The prompt as one string, tiers joined in Hermes' order.
+    /// The prompt as one string, tiers joined in contract order.
     pub fn render(&self) -> String {
         let mut out =
             String::with_capacity(self.stable.len() + self.context.len() + self.volatile.len() + 8);
@@ -65,14 +56,18 @@ fn or_default(owned: Option<String>, key: &str) -> String {
 }
 
 /// Builds the three tiers. Guidance blocks are included only when the tools
-/// they name are in the session, exactly like Hermes' slot resolution.
+/// they name are in the session.
 pub fn build(inputs: &PromptInputs, enabled_tools: &[&str]) -> SystemPrompt {
     let identity = inputs
         .soul
         .as_deref()
         .filter(|s| !s.trim().is_empty())
-        .map(rebrand_identity)
-        .unwrap_or_else(|| rebrand_identity(prompt("DEFAULT_AGENT_IDENTITY").unwrap_or_default()));
+        .map(rebrand)
+        .unwrap_or_else(|| {
+            prompt("DEFAULT_AGENT_IDENTITY")
+                .unwrap_or_default()
+                .to_string()
+        });
 
     let has = |name: &str| enabled_tools.is_empty() || enabled_tools.contains(&name);
 
@@ -91,7 +86,7 @@ pub fn build(inputs: &PromptInputs, enabled_tools: &[&str]) -> SystemPrompt {
     }
     if has("skill_view") {
         stable.push_str("\n\n");
-        stable.push_str(&or_default(None, "HERMES_AGENT_HELP_GUIDANCE"));
+        stable.push_str(&or_default(None, "AXO_AGENT_HELP_GUIDANCE"));
     }
 
     let mut context = String::new();
@@ -150,19 +145,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn identity_is_rebranded_but_reasoning_is_not() {
-        let upstream = prompt("DEFAULT_AGENT_IDENTITY").unwrap();
-        let rebranded = rebrand_identity(upstream);
-        assert!(rebranded.starts_with("You are AXO AGENT"));
-        assert!(!rebranded.contains("You are Hermes Agent"));
-        // Everything after the first sentence survives verbatim.
-        let tail = upstream.trim_start_matches(HERMES_IDENTITY_OPENING);
-        assert!(rebranded.ends_with(tail));
-        assert!(rebranded.contains("Depth is earned"));
+    fn identity_names_axo_and_keeps_the_reasoning() {
+        let identity = prompt("DEFAULT_AGENT_IDENTITY").unwrap();
+        assert!(identity.starts_with("You are AXO AGENT"));
+        assert!(!identity.to_lowercase().contains("hermes"));
+        assert!(identity.contains("Depth is earned"));
     }
 
     #[test]
-    fn tiers_join_in_hermes_order() {
+    fn no_upstream_brand_survives_in_the_prompt() {
+        let built = build(&PromptInputs::default(), &[]);
+        let rendered = built.render().to_lowercase();
+        assert!(!rendered.contains("hermes"), "prompt still names upstream");
+        assert!(!rendered.contains("nous research"));
+    }
+
+    #[test]
+    fn tiers_join_in_contract_order() {
         let inputs = PromptInputs {
             soul: None,
             context_files: vec!["# Project\nrule".into()],

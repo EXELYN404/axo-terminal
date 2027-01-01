@@ -16,7 +16,7 @@ const BIN_NAME: &str = "axo";
 #[command(
     name = BIN_NAME,
     version,
-    about = "AXO AGENT — terminal agent with Hermes intelligence",
+    about = "AXO AGENT — terminal agent with local tools, memory and skills",
     long_about = None,
 )]
 struct Cli {
@@ -164,7 +164,7 @@ fn print_banner() {
         println!("{text}");
     }
     println!();
-    println!("  AXO AGENT · terminal agent · Hermes intelligence");
+    println!("  AXO AGENT · terminal agent · lokal");
 }
 
 #[tokio::main]

@@ -1,6 +1,6 @@
 //! The AXO AGENT web server: axum + rust-embed, one static binary.
 //!
-//! The page is Hermes' web chat layout with Axo swapped in (animated mascot,
+//! The page is an iOS-style chat client (animated mascot,
 //! favicon, wordmark). Assets are embedded at compile time, so the phone carries
 //! no separate web root and no Node runtime.
 //!

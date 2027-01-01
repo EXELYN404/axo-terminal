@@ -13,7 +13,7 @@ axo-terminal/
 │   ├── axo-core/               lib: loop, LLM, tool, memori, prompt, presence
 │   │   ├── agent.rs            agentic loop + TurnObserver
 │   │   ├── llm.rs              reqwest SSE streaming client
-│   │   ├── contract.rs         kontrak tool dari spec/hermes-contract.json (include_str!)
+│   │   ├── contract.rs         kontrak tool dari spec/axo-contract.json (include_str!)
 │   │   ├── prompt.rs           assembly 3 tier + rebrand identitas
 │   │   ├── memory.rs           SQLite transcript + MEMORY.md/USER.md
 │   │   ├── tools.rs            eksekutor tool (terminal, read/write/patch/search)
@@ -26,7 +26,7 @@ axo-terminal/
 │   ├── axo-mascot/             paket maskot asli dari repo axo (50 berkas, utuh)
 │   ├── axo-mascot.png          logo/avatar/favicon
 │   └── web/                    UI web (index.html, app.css, app.js, companion-avatar.css, mark, favicon)
-├── spec/hermes-contract.json   60 tool, 28 toolset, 10 prompt (dibekukan)
+├── spec/axo-contract.json   60 tool, 28 toolset, 10 prompt (dibekukan)
 ├── upstream/hermes-agent/      salinan referensi MIT untuk audit
 └── docs/                       AUDIT-TAHAP1, INVARIANTS, ARCHITECTURE
 ```

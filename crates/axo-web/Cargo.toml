@@ -1,6 +1,6 @@
 [package]
 name = "axo-web"
-description = "AXO AGENT web UI server (axum + rust-embed) serving the embedded Hermes web app"
+description = "AXO AGENT web UI server (axum + rust-embed) with an embedded iOS-style chat client"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

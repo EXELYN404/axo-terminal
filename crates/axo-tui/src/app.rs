@@ -1,6 +1,6 @@
 //! The terminal UI: banner header, transcript, composer, status bar.
 //!
-//! Layout follows Hermes' Ink TUI (header / transcript / composer / footer);
+//! Layout: header / transcript / composer / footer;
 //! only the branding and the mascot differ. Turns run on their own task and
 //! report through a channel, so a long tool call never blocks drawing.
 
@@ -228,7 +228,7 @@ impl Ui {
                     Style::default().fg(Color::Rgb(0xFF, 0xB6, 0xC1)).bold(),
                 )),
                 Line::from(Span::styled(
-                    "terminal agent · Hermes intelligence",
+                    "terminal agent · lokal",
                     Style::default().fg(Color::Gray),
                 )),
                 Line::from(Span::styled(presence, Style::default().fg(Color::DarkGray))),
@@ -246,7 +246,7 @@ impl Ui {
         } else {
             let mut text = vec![banner::compact("AXO AGENT")];
             text.push(Line::from(Span::styled(
-                "terminal agent · Hermes intelligence",
+                "terminal agent · lokal",
                 Style::default().fg(Color::Gray),
             )));
             text.push(Line::from(Span::styled(

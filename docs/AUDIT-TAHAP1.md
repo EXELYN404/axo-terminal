@@ -27,7 +27,7 @@ nama CLI (`axo`), banner, judul UI, log tampilan, dan satu kalimat identitas.
 
 ## 2. Kontrak tool (dibekukan)
 
-`spec/hermes-contract.json` dihasilkan oleh `scripts/hermes/extract_contract.py`,
+`spec/axo-contract.json` dihasilkan oleh `scripts/upstream/extract_contract.py`,
 yang meng-import registry Hermes yang asli lalu membuang setiap schema ke JSON.
 Karena itu isinya adalah byte yang benar-benar dilihat model — termasuk
 deskripsi yang dibangun dari f-string atau konstanta modul.

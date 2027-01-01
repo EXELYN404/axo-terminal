@@ -7,8 +7,11 @@ runtime Python di latar belakang.
 Kecerdasannya bukan buatan sendiri: agentic loop, skema tool calling, system
 prompt, memori persisten (`MEMORY.md`, `USER.md`), dan kompresi konteks berasal
 dari [NousResearch/hermes-agent](https://github.com/NousResearch/hermes-agent)
-(MIT). Yang diganti hanya permukaannya — nama `axo`, banner, maskot, dan judul
-UI.
+(MIT). Yang diganti permukaannya — nama `axo`, banner, maskot, judul UI — dan
+nama upstream di dalam prompt: `contract::rebrand()` membersihkan deskripsi 60
+tool serta 10 konstanta prompt saat kontrak dimuat, jadi model tidak pernah
+mendengar, dan tidak pernah menyebut, merek upstream. Atribusi lisensi tetap
+ada di `NOTICE` dan `upstream/`.
 
 ```
   ▄█▄                ▄█▄
@@ -24,7 +27,7 @@ UI.
     ▀███▀▀██████▀▀███▀
       ▀▀██████████▀▀
 
-  AXO AGENT · terminal agent · Hermes intelligence
+  AXO AGENT · terminal agent · lokal
 ```
 
 ## Pakai
@@ -100,7 +103,7 @@ menghentikan turn: perintah `terminal` yang sedang jalan ikut dimatikan.
 | `crates/axo-tui` | TUI ratatui + banner Axo half-block beranimasi 5 fase |
 | `crates/axo-web` | server axum + rust-embed, chat SSE, aset web embedded |
 | `crates/axo` | binary `axo` |
-| `spec/hermes-contract.json` | 60 skema tool + 10 konstanta prompt (dibekukan) |
+| `spec/axo-contract.json` | 60 skema tool + 10 konstanta prompt (dibekukan; nama upstream ditulis ulang saat dimuat) |
 | `assets/axo-mascot/` | paket maskot asli (50 berkas) + `PROVENANCE.md` |
 | `assets/web/` | UI web: `index.html`, `app.css`, `app.js`, `companion-avatar.css` |
 | `.github/workflows/ci.yml` | CI: fmt, clippy, test, smoke, artefak rilis |
@@ -111,7 +114,7 @@ menghentikan turn: perintah `terminal` yang sedang jalan ikut dimatikan.
 | `scripts/dev/tui-snapshot.py` | render TUI tanpa terminal (pyte) untuk cek banner/transcript |
 | `scripts/dev/soak.sh` | uji rendam: banyak turn + pembatalan, cek RSS bocor |
 | `scripts/dev/smoke-test.sh` | uji gate token, turn, pembatalan, endpoint |
-| `upstream/hermes-agent/` | salinan referensi MIT untuk audit |
+| `upstream/hermes-agent/` | salinan referensi MIT untuk audit (tidak ikut dibangun) |
 | `docs/` | `AUDIT-FINAL.md`, `TERMUX.md`, `AUDIT-TAHAP1.md`, `INVARIANTS.md`, `ARCHITECTURE.md` |
 
 ## Aturan yang mengikat
