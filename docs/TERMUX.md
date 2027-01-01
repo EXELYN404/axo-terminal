@@ -34,6 +34,22 @@ export CC_aarch64_linux_android=$CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER
 cargo build --release --target aarch64-linux-android
 ```
 
+## 1b. Unduh binary rilis (Chromebook, tanpa kompilasi)
+
+Kalau tidak ingin menunggu `cargo build` di perangkat, ambil binary yang sudah
+dibangun CI:
+
+```bash
+gh release download --repo EXELYN404/axo-terminal \
+  --pattern '*x86_64-unknown-linux-gnu.tar.gz' --dir /tmp/axo
+cd /tmp/axo && sha256sum -c *.sha256 && tar -xzf *.tar.gz
+install -m 0755 axo-*/axo ~/bin/axo   # atau ./axo langsung
+```
+
+Arsipnya berisi `axo`, `README.md`, dan `TERMUX.md`. Untuk aarch64 (Termux)
+binary rilis belum tersedia — kompilasi di perangkat (bagian 1) atau salin hasil
+`./scripts/build-termux.sh`.
+
 ## 2. Chromebook (x86_64, Crostini)
 
 ```sh
