@@ -25,10 +25,11 @@
           "context_window": 8192,
           "hf_repo": "mradermacher/LFM2.5-350M-Uncensored-i1-GGUF",
           "quant": "Q4_K_M",
-          "note": "350M · ±40 tok/s · tanpa penolakan · hanya tool terminal",
+          "note": "350M · ±40 tok/s · tanpa penolakan · prompt ringkas, tool terminal",
           "tools": [
             "terminal"
-          ]
+          ],
+          "compact_prompt": true
         }
       ]
     },

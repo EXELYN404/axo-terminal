@@ -353,6 +353,7 @@ struct ModelView {
     hf_repo: Option<String>,
     quant: Option<String>,
     tools: ToolScope,
+    compact_prompt: bool,
     active: bool,
     status: Probe,
 }
@@ -380,6 +381,7 @@ async fn models(State(state): State<AppState>) -> Json<Vec<GroupView>> {
                 hf_repo: entry.hf_repo.clone(),
                 quant: entry.quant.clone(),
                 tools: entry.tools.clone(),
+                compact_prompt: entry.compact_prompt,
                 active: entry.id == active,
                 status: probe_model(&state, entry).await,
             });
@@ -475,6 +477,7 @@ async fn select_model(State(state): State<AppState>, Json(body): Json<SelectMode
     let mut agent = state.agent.lock().await;
     agent.set_context_window(entry.context_window);
     agent.set_tool_names(entry.tools.names());
+    agent.set_compact_prompt(entry.compact_prompt);
     let _ = agent.store().kv_set(ACTIVE_MODEL_KEY, &entry.id);
     drop(agent);
     *state.model.lock().await = entry.id.clone();
@@ -942,6 +945,7 @@ fn catalog_for(home: &std::path::Path, started_with: &str, current: String) -> C
                 hf_repo: None,
                 quant: None,
                 api_key_env: None,
+                compact_prompt: false,
                 tools: axo_core::models::ToolScope::All(true),
             },
         );
@@ -973,6 +977,7 @@ fn restore_model(agent: &mut Agent<LlmClient>, catalog: &Catalog) -> String {
         .set_model(entry.id.clone(), entry.base_url.clone());
     agent.set_context_window(entry.context_window);
     agent.set_tool_names(entry.tools.names());
+    agent.set_compact_prompt(entry.compact_prompt);
     tracing::info!("resumed with model {id}");
     id
 }

@@ -33,6 +33,9 @@ pub struct ModelEntry {
     /// Env var that must hold a key before the model can answer.
     #[serde(default)]
     pub api_key_env: Option<String>,
+    /// Small models also drown in the long system prompt.
+    #[serde(default)]
+    pub compact_prompt: bool,
     /// Small models drown in 60 schemas, so an entry can narrow the contract:
     /// `true` keeps every enabled tool, `false` sends none, and a list sends
     /// only those names.
@@ -189,6 +192,7 @@ mod tests {
                 hf_repo: None,
                 quant: None,
                 api_key_env: None,
+                compact_prompt: false,
                 tools: ToolScope::All(true),
             },
         );

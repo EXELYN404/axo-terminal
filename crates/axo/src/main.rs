@@ -165,6 +165,7 @@ fn models_catalog(resolved: &Resolved) -> axo_core::Catalog {
                 hf_repo: None,
                 quant: None,
                 api_key_env: None,
+                compact_prompt: false,
                 tools: axo_core::models::ToolScope::All(true),
             },
         );

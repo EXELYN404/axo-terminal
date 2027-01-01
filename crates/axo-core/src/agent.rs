@@ -34,6 +34,10 @@ pub enum AgentError {
     BudgetExhausted(usize),
     #[error("cancelled")]
     Cancelled,
+    /// The provider closed the stream without a word and without a tool call,
+    /// which tiny models do when the prompt is heavier than they can follow.
+    #[error("model returned no text and no tool call")]
+    EmptyResponse,
 }
 
 /// Anything that can stream a chat completion. Implemented by `LlmClient`; a
@@ -128,6 +132,8 @@ pub struct Agent<B: ChatBackend> {
     window: MessageWindow,
     config: AgentConfig,
     system_prompt: String,
+    /// The full contract, kept so the compact mode can be turned off again.
+    full_system_prompt: String,
     tools_payload: Vec<Value>,
     /// The schemas the contract gave at construction, restored when a model
     /// that can use tools is picked again.
@@ -182,6 +188,7 @@ impl<B: ChatBackend> Agent<B> {
             session_id: session_id.into(),
             window: MessageWindow::default(),
             config,
+            full_system_prompt: system_prompt.clone(),
             system_prompt,
             full_tools_payload: tools_payload.clone(),
             tools_payload,
@@ -203,6 +210,22 @@ impl<B: ChatBackend> Agent<B> {
 
     /// Adopts the context window of a newly selected model and rebuilds the
     /// input budget around it.
+    /// Swaps the long contract for a few lines. A 350M model reads ~1.000
+    /// tokens of rules as noise and answers with nothing.
+    pub fn set_compact_prompt(&mut self, compact: bool) {
+        self.system_prompt = if compact {
+            format!(
+                "You are AXO AGENT, a terminal agent on the user's device.\n\
+                 Answer in the user's language, briefly.\n\
+                 To act, call a tool; never claim a command ran without its result.\n\
+                 Working directory: {}",
+                self.executor.workdir().display()
+            )
+        } else {
+            self.full_system_prompt.clone()
+        };
+    }
+
     /// Narrows the tool contract for small models that cannot follow it.
     /// `None` restores everything the agent was built with.
     pub fn set_tool_names(&mut self, names: Option<Vec<String>>) {
@@ -409,6 +432,10 @@ impl<B: ChatBackend> Agent<B> {
 
             let calls = builder.finish();
             if calls.is_empty() {
+                if text.trim().is_empty() {
+                    observer.phase(Phase::Error);
+                    return Err(AgentError::EmptyResponse);
+                }
                 let assistant = ChatMessage::assistant(text.clone());
                 self.store
                     .append(&self.session_id, &assistant, unix_now())?;
@@ -636,6 +663,38 @@ mod tests {
             "s1",
             AgentConfig::default(),
         )
+    }
+
+    #[tokio::test]
+    async fn a_silent_model_is_an_error_not_an_empty_answer() {
+        let dir = std::env::temp_dir().join(format!("axo-agent-silent-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut agent = agent_with(vec![Vec::new()], &dir);
+        let mut rec = Recorder::default();
+        let err = agent.run_turn("halo", &mut rec).await.unwrap_err();
+        assert!(matches!(err, AgentError::EmptyResponse), "got {err:?}");
+        assert_eq!(rec.phases.last(), Some(&Phase::Error));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn the_compact_prompt_keeps_the_identity_and_can_be_undone() {
+        let dir = std::env::temp_dir().join(format!("axo-agent-compact-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut agent = agent_with(Vec::new(), &dir);
+        let full = agent.system_prompt().to_string();
+
+        agent.set_compact_prompt(true);
+        let compact = agent.system_prompt().to_string();
+        assert!(
+            compact.len() * 10 < full.len(),
+            "compact must be far shorter"
+        );
+        assert!(compact.contains("AXO AGENT"));
+
+        agent.set_compact_prompt(false);
+        assert_eq!(agent.system_prompt(), full);
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[tokio::test]

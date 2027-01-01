@@ -688,7 +688,7 @@ async function streamTurn(message) {
   }
   hideTyping();
   if (answer) setRichText(answer, answerText);
-  else bubble("agent", "(tidak ada jawaban)");
+  else bubble("agent", "Model tidak mengirim apa pun. Coba model lain.");
 }
 
 form.addEventListener("submit", async (event) => {
