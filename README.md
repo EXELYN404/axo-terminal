@@ -43,7 +43,8 @@ Variabel lingkungan: `AXO_API_KEY`, `AXO_BASE_URL` (default
 `https://api.openai.com/v1`), `AXO_MODEL` (default `gpt-4.1-mini`), `AXO_HOME`
 (default `~/.axo`, berisi `MEMORY.md`, `USER.md`, `sessions.db`, `kanban.db`,
 `todos.json`, `cron.json`, `skills/`), `AXO_WORKSPACE` (default direktori kerja),
-`AXO_BIND`, `AXO_CONTEXT_WINDOW` (default 128000, dipakai budget token).
+`AXO_BIND`, `AXO_CONTEXT_WINDOW` (default 128000, dipakai budget token),
+`AXO_WEB_TOKEN` (rahasia untuk `/api/*`, wajib bila bind bukan loopback).
 
 Opsional, mengaktifkan tool yang butuh layanan luar:
 
@@ -67,7 +68,14 @@ Opsional, mengaktifkan tool yang butuh layanan luar:
 | `GET/PUT /api/memory` | `MEMORY.md` / `USER.md` |
 | `GET /api/skills`, `GET /api/todos` | indeks skill, rencana kerja |
 | `GET /api/sessions`, `GET /api/sessions/{id}` | daftar & isi percakapan |
+| `POST /api/cancel` | hentikan turn yang sedang berjalan |
 | `GET /healthz` | liveness |
+
+`/api/*` dijaga token: kirim `Authorization: Bearer $AXO_WEB_TOKEN`, cookie
+`axo_token`, atau buka sekali `http://host:port/?token=...` (browser menyimpannya
+sendiri). `axo serve` menolak bind ke alamat publik tanpa token, karena API ini
+bisa menjalankan perintah shell. Tombol ■ di halaman dan `Esc` di TUI
+menghentikan turn: perintah `terminal` yang sedang jalan ikut dimatikan.
 
 ## Isi repo
 
@@ -81,8 +89,11 @@ Opsional, mengaktifkan tool yang butuh layanan luar:
 | `spec/hermes-contract.json` | 60 skema tool + 10 konstanta prompt (dibekukan) |
 | `assets/axo-mascot/` | paket maskot asli (50 berkas) + `PROVENANCE.md` |
 | `assets/web/` | UI web: `index.html`, `app.css`, `app.js`, `companion-avatar.css` |
+| `scripts/build-termux.sh` | build Termux/Chromebook + pengingat setelan |
+| `scripts/dev/mock-llm.py` | model tiruan SSE untuk uji tanpa kunci API |
+| `scripts/dev/smoke-test.sh` | uji gate token, turn, pembatalan, endpoint |
 | `upstream/hermes-agent/` | salinan referensi MIT untuk audit |
-| `docs/` | `AUDIT-FINAL.md`, `AUDIT-TAHAP1.md`, `INVARIANTS.md`, `ARCHITECTURE.md` |
+| `docs/` | `AUDIT-FINAL.md`, `TERMUX.md`, `AUDIT-TAHAP1.md`, `INVARIANTS.md`, `ARCHITECTURE.md` |
 
 ## Aturan yang mengikat
 
@@ -102,9 +113,13 @@ Selesai dan siap pakai. Angka terukur ada di `docs/AUDIT-FINAL.md`:
   SQLite; budget token memangkas per request tanpa memutus pasangan
   `tool_calls`/`tool`.
 - TUI: maskot Axo beranimasi per fase (Idle, Thinking, Working, Waiting, Error).
-- Web: 10 endpoint, fase presence real-time lewat SSE.
-- **117 uji lulus**, binary release 6,8 MB, RSS puncak **14,3 MB** pada 200 turn
+- Web: 11 endpoint, fase presence real-time lewat SSE, token wajib untuk bind
+  publik.
+- Turn bisa dihentikan (tombol ■ di Web, `Esc` di TUI); perintah yang sedang
+  jalan ikut dimatikan.
+- **133 uji lulus**, binary release 6,8 MB, RSS puncak **14,3 MB** pada 200 turn
   berturut-turut dengan kompresi aktif.
+- Panduan perangkat: `docs/TERMUX.md`.
 
 ## Lisensi dan atribusi
 

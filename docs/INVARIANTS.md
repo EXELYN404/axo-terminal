@@ -155,3 +155,32 @@ gaya CSS-nya.
   `idle_blinks_and_working_sweats`, `animation_keeps_the_plush_inside_its_grid`,
   `the_spinner_cycles`
 - Uji: `axo-web` → `every_presence_phase_has_a_style`
+
+## 14. API web tidak boleh terbuka tanpa token
+
+`/api/*` bisa menjalankan perintah shell, jadi setiap bind non-loopback wajib
+punya `AXO_WEB_TOKEN`; `check_bind` menolak start kalau tidak. Perbandingan token
+memakai `constant_time_eq` (bukan `==`), dan `/`, `/assets/*`, `/healthz` tetap
+terbuka karena tidak memuat rahasia.
+
+- Uji: `axo-web` → `api_is_gated_when_a_token_is_set`,
+  `a_loopback_server_without_a_token_stays_open`,
+  `a_public_bind_requires_a_token`, `token_comparison_is_exact`,
+  `the_page_offers_a_stop_control_and_sends_the_token`
+
+## 15. Turn wajib bisa dihentikan tanpa merusak transkrip
+
+`CancelToken` diperiksa di antara chunk stream, antar iterasi, dan sebelum tiap
+tool. Pembatalan mengembalikan `AgentError::Cancelled` (bukan `Error`), observer
+menerima `Phase::Idle`, dan pesan yang sudah tersimpan tetap utuh — tidak ada
+`tool_calls` menggantung yang masuk ke SQLite. Perintah `terminal` yang sedang
+berjalan dimatikan lewat `kill_on_drop`.
+
+- Uji: `cancel.rs` → `clones_share_the_flag`, `wait_returns_after_a_cancel`
+- Uji: `agent.rs` → `a_cancelled_turn_stops_before_the_next_iteration`,
+  `an_uncancelled_turn_matches_the_plain_run`
+- Uji: `tools/mod.rs` → `a_cancelled_terminal_is_killed_early`
+- Uji: `axo-tui` → `esc_cancels_a_running_turn_instead_of_quitting`,
+  `esc_quits_when_the_prompt_is_idle`, `a_cancelled_turn_rests_the_mascot`
+- Uji: `axo-web` → `cancel_flips_the_running_turn_token`,
+  `cancel_reports_when_nothing_is_running`

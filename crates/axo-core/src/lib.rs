@@ -7,6 +7,7 @@
 //! and `docs/INVARIANTS.md` before changing anything in this crate.
 
 pub mod agent;
+pub mod cancel;
 pub mod compaction;
 pub mod contract;
 pub mod llm;
@@ -18,6 +19,7 @@ pub mod tokens;
 pub mod tools;
 
 pub use agent::{Agent, AgentConfig, AgentError, ChatBackend, TurnObserver, TurnOutcome};
+pub use cancel::CancelToken;
 pub use compaction::{COMPACT_KEEP_MESSAGES, SUMMARY_HEADER};
 pub use contract::{contract, tool, tools, Contract, ToolContract};
 pub use llm::{LlmClient, LlmConfig};

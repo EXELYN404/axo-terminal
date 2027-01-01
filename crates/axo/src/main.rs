@@ -53,6 +53,9 @@ enum Command {
         /// Address to bind, e.g. 0.0.0.0:12001.
         #[arg(long, default_value = "127.0.0.1:8787", env = "AXO_BIND")]
         bind: String,
+        /// Shared secret for `/api/*`. Required when binding a public address.
+        #[arg(long, env = "AXO_WEB_TOKEN")]
+        token: Option<String>,
     },
     /// Run a single prompt and print the answer.
     Run {
@@ -196,9 +199,12 @@ async fn main() -> anyhow::Result<()> {
             };
             run_once(client, options, prompt).await
         }
-        Command::Serve { bind } => {
+        Command::Serve { bind, token } => {
             let options = axo_web::ServeOptions {
                 bind,
+                token: token
+                    .or_else(|| std::env::var("AXO_WEB_TOKEN").ok())
+                    .filter(|token| !token.trim().is_empty()),
                 model: resolved.model.clone(),
                 session_id: "web".to_string(),
                 home: resolved.home.clone(),

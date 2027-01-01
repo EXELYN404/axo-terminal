@@ -10,8 +10,40 @@ const transcript = document.getElementById("transcript");
 const form = document.getElementById("composer");
 const input = document.getElementById("prompt");
 const send = document.getElementById("send");
+const stop = document.getElementById("stop");
 
 let busy = false;
+const TOKEN_KEY = "axo_token";
+
+// The API can run shell commands, so a server bound to a public interface
+// demands a token. It is kept in localStorage and sent on every call.
+function token() {
+  return localStorage.getItem(TOKEN_KEY) ?? "";
+}
+
+// A link like /?token=... signs this browser in once, then drops the token from
+// the address bar so it does not end up in a screenshot or history entry.
+{
+  const fromUrl = new URLSearchParams(location.search).get("token");
+  if (fromUrl) {
+    localStorage.setItem(TOKEN_KEY, fromUrl.trim());
+    history.replaceState(null, "", location.pathname);
+  }
+}
+
+async function apiFetch(url, options = {}) {
+  const withAuth = (value) => ({
+    ...options,
+    headers: { ...(options.headers ?? {}), ...(value ? { authorization: `Bearer ${value}` } : {}) },
+  });
+  let response = await fetch(url, withAuth(token()));
+  if (response.status !== 401) return response;
+
+  const typed = window.prompt("Token akses AXO (AXO_WEB_TOKEN):", "");
+  if (!typed) return response;
+  localStorage.setItem(TOKEN_KEY, typed.trim());
+  return fetch(url, withAuth(token()));
+}
 
 const PHASE_LABELS = {
   idle: "idle",
@@ -62,7 +94,7 @@ function autoGrow() {
 }
 
 async function streamTurn(message) {
-  const response = await fetch("/api/chat", {
+  const response = await apiFetch("/api/chat", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ message }),
@@ -108,6 +140,9 @@ async function streamTurn(message) {
       } else if (event === "reasoning") {
         // Reasoning stays out of the transcript on purpose; the phase covers it.
         setPhase("thinking");
+      } else if (event === "cancelled") {
+        note(data || "turn dibatalkan", "tool");
+        setPhase("idle");
       } else if (event === "compacted") {
         note("konteks diringkas menjadi catatan serah-terima", "tool");
       } else if (event === "usage") {
@@ -138,6 +173,7 @@ form.addEventListener("submit", async (event) => {
 
   busy = true;
   send.disabled = true;
+  stop.hidden = false;
   setPhase("thinking");
   try {
     await streamTurn(message);
@@ -148,7 +184,20 @@ form.addEventListener("submit", async (event) => {
   } finally {
     busy = false;
     send.disabled = false;
+    stop.hidden = true;
     input.focus();
+  }
+});
+
+stop.addEventListener("click", async () => {
+  stop.disabled = true;
+  try {
+    const response = await apiFetch("/api/cancel", { method: "POST" });
+    note(response.ok ? "menghentikan turn…" : "tidak ada turn yang berjalan", "tool");
+  } catch (error) {
+    note(String(error), "tool error");
+  } finally {
+    stop.disabled = false;
   }
 });
 
@@ -160,7 +209,7 @@ input.addEventListener("keydown", (event) => {
   }
 });
 
-fetch("/api/status")
+apiFetch("/api/status")
   .then((response) => response.json())
   .then((status) => {
     document.title = `AXO AGENT · ${status.model}`;

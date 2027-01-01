@@ -21,7 +21,11 @@ use super::{
 };
 
 impl ToolExecutor {
-    pub(super) async fn terminal(&self, args: &Value) -> ToolOutcome {
+    pub(super) async fn terminal(
+        &self,
+        args: &Value,
+        cancel: Option<&crate::cancel::CancelToken>,
+    ) -> ToolOutcome {
         let command = require_str(args, "command")?;
         if arg_bool(args, "pty").unwrap_or(false) {
             return Err(ToolError::Unavailable(
@@ -52,13 +56,28 @@ impl ToolExecutor {
             .stderr(Stdio::piped())
             .stdin(Stdio::null());
 
-        let output = match tokio::time::timeout(Duration::from_secs(timeout), child.output()).await
-        {
-            Ok(result) => result?,
-            Err(_) => {
-                return Err(ToolError::Failed(format!(
-                    "timed out after {timeout}s; use background=true for long commands"
-                )))
+        // `kill_on_drop` is what makes the cancel arm safe: dropping the future
+        // drops the `Child`, and the child dies with it.
+        let spawned = child.spawn()?;
+        let wait = tokio::time::timeout(Duration::from_secs(timeout), spawned.wait_with_output());
+        let output = match cancel {
+            None => match wait.await {
+                Ok(result) => result?,
+                Err(_) => return Err(timed_out(timeout)),
+            },
+            Some(token) => {
+                tokio::select! {
+                    biased;
+                    _ = token.wait() => {
+                        return Err(ToolError::Failed(
+                            "dibatalkan: perintah dihentikan karena turn dibatalkan".into(),
+                        ));
+                    }
+                    outcome = wait => match outcome {
+                        Ok(result) => result?,
+                        Err(_) => return Err(timed_out(timeout)),
+                    },
+                }
             }
         };
 
@@ -270,6 +289,12 @@ impl ToolExecutor {
             ))),
         }
     }
+}
+
+fn timed_out(seconds: u64) -> ToolError {
+    ToolError::Failed(format!(
+        "timed out after {seconds}s; use background=true for long commands"
+    ))
 }
 
 #[cfg(test)]

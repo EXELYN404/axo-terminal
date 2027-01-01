@@ -51,6 +51,16 @@ body {
   color: inherit;
 }
 
+.stop {
+  background: #fff;
+  color: #b3261e;
+  border: 1px solid #f3c2c0;
+}
+
+.stop:hover:not(:disabled) {
+  background: #fdecea;
+}
+
 .axo-frame {
   position: relative;
   width: 44px;
@@ -63,6 +73,16 @@ body {
 /* Presence phases: the same five Axo states the terminal banner animates.
    The frame carries `data-phase` and the shoulders react, so the mascot on the
    page and the mascot in the TUI always agree. */
+.stop {
+  background: #fff;
+  color: #b3261e;
+  border: 1px solid #f3c2c0;
+}
+
+.stop:hover:not(:disabled) {
+  background: #fdecea;
+}
+
 .axo-frame {
   transition: box-shadow 0.3s ease, background 0.3s ease;
 }

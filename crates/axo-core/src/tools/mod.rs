@@ -18,6 +18,7 @@ use std::sync::Arc;
 use serde_json::Value;
 use tokio::sync::Mutex;
 
+use crate::cancel::CancelToken;
 use crate::contract::{self, ToolContract};
 use crate::llm::LlmClient;
 
@@ -164,6 +165,16 @@ impl ToolExecutor {
     /// a malformed argument object is reported back to the model instead of
     /// aborting the turn, the way Hermes' arg-coercion layer does.
     pub async fn execute(&self, name: &str, arguments: &str) -> ToolResult {
+        self.execute_cancellable(name, arguments, None).await
+    }
+
+    /// Runs one call, stopping a foreground command if `cancel` fires.
+    pub async fn execute_cancellable(
+        &self,
+        name: &str,
+        arguments: &str,
+        cancel: Option<&CancelToken>,
+    ) -> ToolResult {
         let contract = match contract::tool(name) {
             Some(contract) => contract,
             None => return ToolResult::error(name, format!("unknown tool '{name}'")),
@@ -174,7 +185,7 @@ impl ToolExecutor {
         };
 
         let outcome = match name {
-            "terminal" => self.terminal(&args).await,
+            "terminal" => self.terminal(&args, cancel).await,
             "process_manage" => self.process_manage(&args).await,
             "read_file" => self.read_file(&args).await,
             "write_file" => self.write_file(&args).await,
@@ -345,6 +356,32 @@ mod tests {
             .max_result_size_chars
             .unwrap() as usize;
         assert!(result.content.chars().count() <= budget + 40);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_terminal_is_killed_early() {
+        let (executor, dir) = executor("cancel");
+        let cancel = crate::cancel::CancelToken::new();
+        let killer = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+            killer.cancel();
+        });
+        let started = std::time::Instant::now();
+        let result = executor
+            .execute_cancellable(
+                "terminal",
+                r#"{"command":"sleep 30","timeout":60}"#,
+                Some(&cancel),
+            )
+            .await;
+        assert!(!result.ok, "a cancelled command is not a success");
+        assert!(result.content.contains("dibatalkan"), "{}", result.content);
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "kill must be immediate"
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 

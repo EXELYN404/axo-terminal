@@ -22,8 +22,9 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Request, State};
 use axum::http::{header, StatusCode};
+use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -34,7 +35,8 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, Mutex};
 use tokio_stream::wrappers::UnboundedReceiverStream;
 
-use axo_core::agent::{Agent, TurnObserver};
+use axo_core::agent::{Agent, AgentError, TurnObserver};
+use axo_core::cancel::CancelToken;
 use axo_core::llm::LlmClient;
 use axo_core::memory::{MemoryFiles, Store};
 use axo_core::presence::Phase;
@@ -54,24 +56,108 @@ pub struct AppState {
     pub home: PathBuf,
     pub workspace: PathBuf,
     pub started: std::time::Instant,
+    /// Shared secret protecting `/api/*`; `None` only on loopback binds.
+    pub token: Option<String>,
+    /// The token of the turn currently running, so it can be stopped.
+    pub cancel: Arc<Mutex<Option<CancelToken>>>,
 }
 
 pub fn router(state: AppState) -> Router {
+    // `/` and the assets are a static shell with no secrets in it; every API
+    // call is gated, because an authenticated `/api/chat` can run shell
+    // commands on this device.
+    let api = Router::new()
+        .route("/status", get(status))
+        .route("/tools", get(tools))
+        .route("/memory", get(memory).put(write_memory))
+        .route("/skills", get(skills))
+        .route("/todos", get(todos))
+        .route("/sessions", get(sessions))
+        .route("/sessions/{id}", get(session_messages))
+        .route("/chat", post(chat))
+        .route("/cancel", post(cancel_turn))
+        .route_layer(middleware::from_fn_with_state(state.clone(), require_token))
+        .with_state(state.clone());
+
     Router::new()
         .route("/", get(index))
         .route("/index.html", get(index))
         .route("/healthz", get(healthz))
-        .route("/api/status", get(status))
-        .route("/api/tools", get(tools))
-        .route("/api/memory", get(memory).put(write_memory))
-        .route("/api/skills", get(skills))
-        .route("/api/todos", get(todos))
-        .route("/api/sessions", get(sessions))
-        .route("/api/sessions/{id}", get(session_messages))
-        .route("/api/chat", post(chat))
+        .nest("/api", api)
         .route("/assets/{*path}", get(asset))
         .route("/brand/axo-plush.png", get(plush))
         .with_state(state)
+}
+
+/// Bearer header, `axo_token` cookie, or `?token=` — whichever the caller used.
+async fn require_token(State(state): State<AppState>, request: Request, next: Next) -> Response {
+    let Some(expected) = state.token.as_deref() else {
+        return next.run(request).await;
+    };
+    let presented = request
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .map(str::to_string)
+        .or_else(|| cookie_value(request.headers(), "axo_token"))
+        .or_else(|| {
+            request
+                .uri()
+                .query()
+                .and_then(|query| {
+                    query
+                        .split('&')
+                        .find_map(|pair| pair.strip_prefix("token="))
+                })
+                .map(str::to_string)
+        });
+
+    match presented {
+        Some(value) if constant_time_eq(value.as_bytes(), expected.as_bytes()) => {
+            next.run(request).await
+        }
+        _ => (
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({ "error": "token required" })),
+        )
+            .into_response(),
+    }
+}
+
+fn cookie_value(headers: &axum::http::HeaderMap, name: &str) -> Option<String> {
+    let raw = headers.get(header::COOKIE)?.to_str().ok()?;
+    raw.split(';').find_map(|pair| {
+        let (key, value) = pair.trim().split_once('=')?;
+        (key == name).then(|| value.to_string())
+    })
+}
+
+/// Length-independent comparison: a wrong token should not leak its prefix.
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+/// Refuses to expose the agent on a public interface without a token: the API
+/// runs shell commands, so an open port is a remote shell.
+pub fn check_bind(bind: &str, token: Option<&str>) -> Result<(), String> {
+    let loopback = bind.starts_with("127.")
+        || bind.starts_with("localhost")
+        || bind.starts_with("[::1]")
+        || bind.starts_with("::1");
+    if loopback {
+        return Ok(());
+    }
+    match token.map(str::trim).filter(|token| !token.is_empty()) {
+        Some(_) => Ok(()),
+        None => Err(format!(
+            "menolak bind {bind} tanpa token: API ini menjalankan perintah shell. \
+             Set AXO_WEB_TOKEN (atau --token) atau bind ke 127.0.0.1"
+        )),
+    }
 }
 
 async fn index() -> Response {
@@ -298,6 +384,21 @@ struct ChatRequest {
     message: String,
 }
 
+async fn cancel_turn(State(state): State<AppState>) -> Response {
+    let slot = state.cancel.lock().await;
+    match slot.as_ref() {
+        Some(token) => {
+            token.cancel();
+            Json(serde_json::json!({ "cancelled": true })).into_response()
+        }
+        None => (
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({ "cancelled": false, "reason": "no turn running" })),
+        )
+            .into_response(),
+    }
+}
+
 struct SseObserver {
     tx: mpsc::UnboundedSender<Result<Event, Infallible>>,
 }
@@ -348,11 +449,17 @@ async fn chat(
 ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
     let (tx, rx) = mpsc::unbounded_channel();
     let agent = state.agent.clone();
+    let cancel_slot = state.cancel.clone();
+    let cancel = CancelToken::new();
+    *state.cancel.lock().await = Some(cancel.clone());
     tokio::spawn(async move {
         let mut guard = agent.lock().await;
         let mut observer = SseObserver { tx: tx.clone() };
         observer.emit("phase", Phase::Thinking.css_state());
-        match guard.run_turn(&request.message, &mut observer).await {
+        match guard
+            .run_turn_with(&cancel, &request.message, &mut observer)
+            .await
+        {
             Ok(outcome) => {
                 if let Some(summary) = outcome.compaction_summary {
                     observer.emit(
@@ -371,11 +478,16 @@ async fn chat(
                     .to_string(),
                 );
             }
+            Err(AgentError::Cancelled) => {
+                observer.emit("cancelled", "turn dihentikan atas permintaan");
+                observer.emit("phase", Phase::Idle.css_state());
+            }
             Err(err) => {
                 observer.emit("error", err.to_string());
                 observer.emit("phase", Phase::Error.css_state());
             }
         }
+        *cancel_slot.lock().await = None;
     });
 
     Sse::new(UnboundedReceiverStream::new(rx)).keep_alive(KeepAlive::default())
@@ -390,6 +502,8 @@ pub struct ServeOptions {
     pub workspace: PathBuf,
     pub enabled_tools: Vec<String>,
     pub context_window: usize,
+    /// Shared secret for `/api/*`; required when binding a public interface.
+    pub token: Option<String>,
 }
 
 impl Default for ServeOptions {
@@ -402,6 +516,9 @@ impl Default for ServeOptions {
             workspace: PathBuf::from("."),
             enabled_tools: Vec::new(),
             context_window: axo_core::DEFAULT_CONTEXT_WINDOW,
+            token: std::env::var("AXO_WEB_TOKEN")
+                .ok()
+                .filter(|token| !token.trim().is_empty()),
         }
     }
 }
@@ -412,6 +529,8 @@ impl Default for ServeOptions {
 /// which jobs are due and turns each prompt into a normal turn, so a 24-hour
 /// session keeps its appointments without a second process.
 pub async fn serve(options: ServeOptions, client: LlmClient) -> anyhow::Result<()> {
+    check_bind(&options.bind, options.token.as_deref())
+        .map_err(|reason| anyhow::anyhow!(reason))?;
     let home = options.home.clone();
     std::fs::create_dir_all(&home)?;
     let store = Store::open(home.join("sessions.db"))?;
@@ -446,6 +565,8 @@ pub async fn serve(options: ServeOptions, client: LlmClient) -> anyhow::Result<(
         home: home.clone(),
         workspace: options.workspace.clone(),
         started: std::time::Instant::now(),
+        token: options.token.clone(),
+        cancel: Arc::new(Mutex::new(None)),
     };
 
     spawn_scheduler(state.clone());
@@ -518,6 +639,8 @@ mod tests {
             home: dir.clone(),
             workspace: dir,
             started: std::time::Instant::now(),
+            token: None,
+            cancel: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -546,6 +669,21 @@ mod tests {
         assert!(html.contains("AXO AGENT"));
         assert!(html.contains("/assets/companion-avatar.css"));
         assert!(html.contains("/assets/favicon.svg"));
+    }
+
+    #[test]
+    fn the_page_offers_a_stop_control_and_sends_the_token() {
+        let html = String::from_utf8_lossy(&Assets::get("index.html").unwrap().data).to_string();
+        assert!(html.contains(r#"id="stop""#), "no stop button in the page");
+        let js = String::from_utf8_lossy(&Assets::get("app.js").unwrap().data).to_string();
+        assert!(
+            js.contains("Bearer"),
+            "the client never sends a bearer token"
+        );
+        assert!(
+            js.contains("/api/cancel"),
+            "the client cannot cancel a turn"
+        );
     }
 
     #[test]
@@ -613,6 +751,107 @@ mod tests {
         )
         .await;
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+
+    async fn spawn_server(state: AppState) -> std::net::SocketAddr {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, router(state)).await.unwrap();
+        });
+        addr
+    }
+
+    #[tokio::test]
+    async fn api_is_gated_when_a_token_is_set() {
+        let mut state = state();
+        state.token = Some("rahasia".into());
+        let addr = spawn_server(state).await;
+        let client = reqwest::Client::new();
+
+        let anonymous = client
+            .get(format!("http://{addr}/api/status"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
+
+        let wrong = client
+            .get(format!("http://{addr}/api/status"))
+            .bearer_auth("tebakan")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(wrong.status(), StatusCode::UNAUTHORIZED);
+
+        let bearer = client
+            .get(format!("http://{addr}/api/status"))
+            .bearer_auth("rahasia")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(bearer.status(), StatusCode::OK);
+
+        let cookie = client
+            .get(format!("http://{addr}/api/tools"))
+            .header(reqwest::header::COOKIE, "axo_token=rahasia")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(cookie.status(), StatusCode::OK);
+
+        // The static shell stays reachable so the page can ask for the token.
+        let page = client.get(format!("http://{addr}/")).send().await.unwrap();
+        assert_eq!(page.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn a_loopback_server_without_a_token_stays_open() {
+        let addr = spawn_server(state()).await;
+        let response = reqwest::Client::new()
+            .get(format!("http://{addr}/api/status"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[test]
+    fn a_public_bind_requires_a_token() {
+        assert!(check_bind("127.0.0.1:8787", None).is_ok());
+        assert!(check_bind("localhost:8787", None).is_ok());
+        assert!(check_bind("[::1]:8787", None).is_ok());
+        let refused = check_bind("0.0.0.0:12001", None).unwrap_err();
+        assert!(refused.contains("AXO_WEB_TOKEN"), "{refused}");
+        assert!(check_bind("0.0.0.0:12001", Some("rahasia")).is_ok());
+        assert!(check_bind("0.0.0.0:12001", Some("   ")).is_err());
+    }
+
+    #[test]
+    fn token_comparison_is_exact() {
+        assert!(constant_time_eq(b"abc", b"abc"));
+        assert!(!constant_time_eq(b"abc", b"abd"));
+        assert!(!constant_time_eq(b"abc", b"abcd"));
+    }
+
+    #[tokio::test]
+    async fn cancel_reports_when_nothing_is_running() {
+        let response = cancel_turn(State(state())).await;
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn cancel_flips_the_running_turn_token() {
+        let state = state();
+        let token = CancelToken::new();
+        *state.cancel.lock().await = Some(token.clone());
+        let response = cancel_turn(State(state.clone())).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(token.is_cancelled());
+        assert!(
+            state.cancel.lock().await.is_some(),
+            "the slot is cleared by the turn task"
+        );
     }
 
     #[tokio::test]

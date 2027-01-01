@@ -13,9 +13,11 @@ Setiap angka di bawah diukur di mesin ini, bukan perkiraan.
 | Budget token | estimasi 4 karakter/token, pemangkasan per request, tidak memotong pasangan `tool_calls`/`tool` |
 | TUI | maskot 5 fase beranimasi, spinner, label presence |
 | Web | 10 endpoint, 5 fase presence real-time lewat SSE |
-| Uji | **117 lulus** (92 core, 17 TUI, 8 web) |
+| Uji | **133 lulus** (98 core, 20 TUI, 15 web) |
 | Binary release | 6,8 MB, `opt-level=z`, LTO, `strip`, `panic=abort` |
 | RSS | diam 9,7 MB; puncak **14,3 MB** pada 200 turn berturut-turut dengan kompresi aktif |
+| Keamanan web | `/api/*` dijaga token; bind publik tanpa token ditolak saat start |
+| Pembatalan | `Esc` di TUI, tombol ■ di Web; perintah `terminal` yang jalan ikut dimatikan |
 
 ## 2. Core engine
 
@@ -167,7 +169,7 @@ halaman dengan maskot, label fase, dan catatan pemakaian token.
 
 | Metrik | Nilai |
 |---|---|
-| `cargo test` | 117 lulus, 0 gagal |
+| `cargo test` | 133 lulus, 0 gagal |
 | Binary release | 6,8 MB (strip + LTO) |
 | RSS diam (server, tanpa turn) | 9,7 MB |
 | RSS puncak (200 turn, `AXO_CONTEXT_WINDOW=3000`) | **14,3 MB** |
@@ -196,3 +198,77 @@ AXO_HOME=/tmp/axo-load AXO_API_KEY=mock AXO_BASE_URL=http://127.0.0.1:8971/v1 \
 - `delegate_task` hanya `action=run` (anak berjalan sampai selesai di dalam
   panggilan, tanpa proses latar).
 - Cron berjalan saat `axo serve` hidup; tidak ada daemon terpisah.
+
+## 7. Keamanan permukaan web
+
+`/api/chat` bisa menjalankan perintah shell, jadi port terbuka sama dengan shell
+terbuka. Tiga lapis pengaman:
+
+1. `check_bind` menolak start bila bind bukan loopback dan `AXO_WEB_TOKEN` kosong:
+
+   ```
+   $ axo serve --bind 0.0.0.0:12002
+   Error: menolak bind 0.0.0.0:12002 tanpa token: API ini menjalankan perintah
+   shell. Set AXO_WEB_TOKEN (atau --token) atau bind ke 127.0.0.1
+   ```
+
+2. Middleware `require_token` pada seluruh `/api/*`. Token diterima lewat
+   `Authorization: Bearer`, cookie `axo_token`, atau `?token=` (sekali, lalu
+   dihapus dari address bar oleh klien). Perbandingan memakai `constant_time_eq`
+   supaya panjang prefiks tidak bocor.
+3. `/`, `/assets/*`, dan `/healthz` tetap terbuka: isinya shell statis tanpa
+   rahasia, dan halaman itulah yang meminta token.
+
+Hasil uji pada server yang hidup (`AXO_WEB_TOKEN=s3cret`):
+
+| Permintaan | Status |
+|---|---|
+| `GET /api/status` tanpa token | 401 |
+| `GET /api/status` + `Bearer s3cret` | 200 |
+| `GET /api/tools` + cookie `axo_token=s3cret` | 200 |
+| `GET /api/status` + `Bearer salah` | 401 |
+| `GET /` tanpa token | 200 |
+
+## 8. Pembatalan turn
+
+`axo_core::cancel::CancelToken` adalah flag `Arc<AtomicBool>` yang dibagi UI,
+loop agen, dan eksekutor:
+
+- loop memeriksanya sebelum tiap iterasi, di dalam `select!` saat menunggu chunk
+  stream, dan sebelum tiap tool;
+- `tools/shell.rs` merace `terminal` dengan token; `kill_on_drop(true)` mematikan
+  proses anak saat future dijatuhkan;
+- pembatalan mengembalikan `AgentError::Cancelled`, observer menerima
+  `Phase::Idle`, dan Web mengirim `event: cancelled` (bukan `error`).
+
+Bukti pada server hidup, model tiruan yang meminta `sleep 25`:
+
+```
+event: tool  data: ▸ terminal {"command": "sleep 25"}
+event: tool  data: ✗ terminal
+event: phase data: idle
+event: cancelled  data: turn dihentikan atas permintaan
+event: phase data: idle
+```
+
+Turn berhenti sekitar 4 detik (setelah panggilan model pertama), bukan 25 detik;
+log server mencatat `turn cancelled after 1 iteration(s)`. `POST /api/cancel`
+tanpa turn yang berjalan menjawab `409 {"cancelled": false, "reason": "no turn
+running"}`.
+
+## 9. Verifikasi tanpa kunci API
+
+`scripts/dev/mock-llm.py` adalah model tiruan SSE (OpenAI-compatible), dan
+`scripts/dev/smoke-test.sh` menjalankan seluruh pemeriksaan ini dalam satu
+perintah:
+
+```
+$ BIN=./target/debug/axo ./scripts/dev/smoke-test.sh
+gate tanpa token : 401   (harus 401)
+gate dengan token: 200   (harus 200)
+halaman statis   : 200   (harus 200)
+-- satu turn (tool + jawaban)      event: text / tool / text / usage
+-- pembatalan turn                 event: cancelled
+-- endpoint web                    semuanya 200
+OK: gate, turn, cancel, dan endpoint berjalan
+```

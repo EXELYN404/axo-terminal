@@ -13,6 +13,7 @@ use std::pin::Pin;
 use futures::StreamExt;
 use serde_json::Value;
 
+use crate::cancel::CancelToken;
 use crate::compaction;
 use crate::contract;
 use crate::llm::{DeltaStream, LlmClient, LlmError};
@@ -31,6 +32,8 @@ pub enum AgentError {
     Memory(#[from] crate::memory::MemoryError),
     #[error("iteration budget exhausted after {0} turns")]
     BudgetExhausted(usize),
+    #[error("cancelled")]
+    Cancelled,
 }
 
 /// Anything that can stream a chat completion. Implemented by `LlmClient`; a
@@ -220,6 +223,18 @@ impl<B: ChatBackend> Agent<B> {
         input: &str,
         observer: &mut O,
     ) -> Result<TurnOutcome, AgentError> {
+        self.run_turn_with(&CancelToken::new(), input, observer)
+            .await
+    }
+
+    /// A turn that stops when `cancel` fires: between stream chunks, between
+    /// iterations, and (through the executor) inside a running command.
+    pub async fn run_turn_with<O: TurnObserver>(
+        &mut self,
+        cancel: &CancelToken,
+        input: &str,
+        observer: &mut O,
+    ) -> Result<TurnOutcome, AgentError> {
         let now = unix_now();
         self.store
             .create_session(&self.session_id, "axo session", now)?;
@@ -230,6 +245,9 @@ impl<B: ChatBackend> Agent<B> {
         let mut outcome = TurnOutcome::default();
 
         for iteration in 0..self.config.max_iterations {
+            if cancel.is_cancelled() {
+                return self.finish_cancelled(observer, outcome);
+            }
             outcome.iterations = iteration + 1;
             observer.phase(Phase::Thinking);
 
@@ -245,7 +263,17 @@ impl<B: ChatBackend> Agent<B> {
             let mut builder = ToolCallBuilder::default();
             let mut finished_reason: Option<String> = None;
 
-            while let Some(item) = stream.next().await {
+            loop {
+                let next = tokio::select! {
+                    biased;
+                    _ = cancel.wait() => None,
+                    item = stream.next() => item,
+                };
+                if cancel.is_cancelled() {
+                    drop(stream);
+                    return self.finish_cancelled(observer, outcome);
+                }
+                let Some(item) = next else { break };
                 match item? {
                     StreamDelta::Content(chunk) => {
                         observer.phase(Phase::Working);
@@ -296,12 +324,19 @@ impl<B: ChatBackend> Agent<B> {
             }
 
             for call in calls {
+                if cancel.is_cancelled() {
+                    return self.finish_cancelled(observer, outcome);
+                }
                 outcome.tool_calls += 1;
                 observer.tool_started(&call.function.name, &call.function.arguments);
                 observer.phase(Phase::Working);
                 let result = self
                     .executor
-                    .execute(&call.function.name, &call.function.arguments)
+                    .execute_cancellable(
+                        &call.function.name,
+                        &call.function.arguments,
+                        Some(cancel),
+                    )
                     .await;
                 observer.tool_finished(&result);
                 let message = ChatMessage::tool_result(call.id.clone(), result.wire());
@@ -315,6 +350,19 @@ impl<B: ChatBackend> Agent<B> {
 
         observer.phase(Phase::Error);
         Err(AgentError::BudgetExhausted(self.config.max_iterations))
+    }
+
+    /// Ends a cancelled turn: the transcript keeps whatever was already stored,
+    /// the observer sees a resting mascot, and the caller gets `Cancelled` so it
+    /// can tell the user the turn was stopped rather than failed.
+    fn finish_cancelled<O: TurnObserver>(
+        &self,
+        observer: &mut O,
+        outcome: TurnOutcome,
+    ) -> Result<TurnOutcome, AgentError> {
+        observer.phase(Phase::Idle);
+        tracing::info!("turn cancelled after {} iteration(s)", outcome.iterations);
+        Err(AgentError::Cancelled)
     }
 
     /// Folds the older part of the window into a handoff note.
@@ -534,6 +582,44 @@ mod tests {
         let err = agent.run_turn("loop", &mut rec).await.unwrap_err();
         assert!(matches!(err, AgentError::BudgetExhausted(2)));
         assert_eq!(rec.phases.last(), Some(&Phase::Error));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_turn_stops_before_the_next_iteration() {
+        let dir = std::env::temp_dir().join(format!("axo-agent-cancel-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let loop_round: Vec<StreamDelta> = vec![StreamDelta::ToolCall {
+            index: 0,
+            id: Some("call_1".into()),
+            name: Some("terminal".into()),
+            arguments: Some(r#"{"command":"true"}"#.into()),
+        }];
+        let mut agent = agent_with(vec![loop_round; 5], &dir);
+        let cancel = CancelToken::new();
+        cancel.cancel();
+        let mut rec = Recorder::default();
+        let error = agent
+            .run_turn_with(&cancel, "loop", &mut rec)
+            .await
+            .unwrap_err();
+        assert!(matches!(error, AgentError::Cancelled));
+        assert_eq!(rec.tools.len(), 0, "no tool runs after a cancel");
+        assert_eq!(rec.phases.last(), Some(&Phase::Idle));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn an_uncancelled_turn_matches_the_plain_run() {
+        let dir = std::env::temp_dir().join(format!("axo-agent-nocancel-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut agent = agent_with(vec![vec![StreamDelta::Content("ok".into())]], &dir);
+        let mut rec = Recorder::default();
+        let outcome = agent
+            .run_turn_with(&CancelToken::new(), "hi", &mut rec)
+            .await
+            .unwrap();
+        assert_eq!(outcome.text, "ok");
         std::fs::remove_dir_all(&dir).ok();
     }
 

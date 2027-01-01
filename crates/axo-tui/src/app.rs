@@ -5,9 +5,11 @@
 //! report through a channel, so a long tool call never blocks drawing.
 
 use std::io;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use axo_core::agent::{Agent, AgentConfig, ChatBackend, TurnObserver};
+use axo_core::agent::{Agent, AgentConfig, AgentError, ChatBackend, TurnObserver};
+use axo_core::cancel::CancelToken;
 use axo_core::memory::{MemoryFiles, Store};
 use axo_core::presence::Phase;
 use axo_core::tools::ToolExecutor;
@@ -29,6 +31,7 @@ pub enum UiEvent {
     ToolStarted(String),
     ToolFinished(String, bool),
     TurnDone(String),
+    Cancelled,
     Error(String),
 }
 
@@ -54,6 +57,14 @@ impl TurnObserver for ChannelObserver {
             .tx
             .send(UiEvent::ToolFinished(result.name.clone(), result.ok));
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum KeyAction {
+    Continue,
+    Quit,
+    Submit,
+    Cancel,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -131,10 +142,38 @@ impl Ui {
                 }
                 self.phase = Phase::Idle;
             }
+            UiEvent::Cancelled => {
+                if let Some(Entry::Assistant(text)) = self.entries.last_mut() {
+                    if text.is_empty() {
+                        *text = "(dibatalkan)".to_string();
+                    }
+                }
+                self.entries
+                    .push(Entry::Tool("⨯ turn dibatalkan".to_string()));
+                self.phase = Phase::Idle;
+            }
             UiEvent::Error(message) => {
                 self.entries.push(Entry::Error(message));
                 self.phase = Phase::Error;
             }
+        }
+    }
+
+    /// What a key press means: the loop turns this into an action, so the
+    /// decision is testable without a terminal.
+    fn on_key(&self, code: KeyCode, modifiers: KeyModifiers) -> KeyAction {
+        match (code, modifiers) {
+            (KeyCode::Char('c'), KeyModifiers::CONTROL) => KeyAction::Quit,
+            // Esc stops a running turn first; on an idle prompt it quits.
+            (KeyCode::Esc, _) => {
+                if matches!(self.phase, Phase::Thinking | Phase::Working) {
+                    KeyAction::Cancel
+                } else {
+                    KeyAction::Quit
+                }
+            }
+            (KeyCode::Enter, _) => KeyAction::Submit,
+            _ => KeyAction::Continue,
         }
     }
 
@@ -382,19 +421,28 @@ pub async fn run<B: ChatBackend + 'static>(
 
     let (input_tx, mut input_rx) = mpsc::unbounded_channel::<String>();
     let (event_tx, mut event_rx) = mpsc::unbounded_channel::<UiEvent>();
+    // Esc in the UI and the running turn share one flag.
+    let cancel_slot: Arc<Mutex<Option<CancelToken>>> = Arc::new(Mutex::new(None));
+    let turn_slot = Arc::clone(&cancel_slot);
     let agent_task = tokio::spawn(async move {
         while let Some(prompt) = input_rx.recv().await {
+            let cancel = CancelToken::new();
+            *turn_slot.lock().expect("cancel slot") = Some(cancel.clone());
             let mut observer = ChannelObserver {
                 tx: event_tx.clone(),
             };
-            match agent.run_turn(&prompt, &mut observer).await {
+            match agent.run_turn_with(&cancel, &prompt, &mut observer).await {
                 Ok(outcome) => {
                     let _ = event_tx.send(UiEvent::TurnDone(outcome.text));
+                }
+                Err(AgentError::Cancelled) => {
+                    let _ = event_tx.send(UiEvent::Cancelled);
                 }
                 Err(err) => {
                     let _ = event_tx.send(UiEvent::Error(err.to_string()));
                 }
             }
+            *turn_slot.lock().expect("cancel slot") = None;
         }
     });
 
@@ -427,23 +475,30 @@ pub async fn run<B: ChatBackend + 'static>(
                 if key.kind != KeyEventKind::Press {
                     continue;
                 }
-                match (key.code, key.modifiers) {
-                    (KeyCode::Char('c'), KeyModifiers::CONTROL) | (KeyCode::Esc, _) => break Ok(()),
-                    (KeyCode::Enter, _) => {
+                match (ui.on_key(key.code, key.modifiers), key.code) {
+                    (KeyAction::Quit, _) => break Ok(()),
+                    (KeyAction::Cancel, _) => {
+                        if let Some(token) = cancel_slot.lock().expect("cancel slot").as_ref() {
+                            token.cancel();
+                            ui.entries
+                                .push(Entry::Tool("⨯ menghentikan turn…".to_string()));
+                        }
+                    }
+                    (KeyAction::Submit, _) => {
                         ui.submit(&input_tx);
                     }
-                    (KeyCode::Backspace, _) => {
+                    (_, KeyCode::Backspace) => {
                         ui.input.pop();
                     }
-                    (KeyCode::Char(ch), modifiers)
-                        if modifiers.is_empty() || modifiers == KeyModifiers::SHIFT =>
+                    (_, KeyCode::Char(ch))
+                        if key.modifiers.is_empty() || key.modifiers == KeyModifiers::SHIFT =>
                     {
                         ui.input.push(ch);
                     }
-                    (KeyCode::PageUp, _) => {
+                    (_, KeyCode::PageUp) => {
                         ui.scroll_from_bottom = ui.scroll_from_bottom.saturating_add(5)
                     }
-                    (KeyCode::PageDown, _) => {
+                    (_, KeyCode::PageDown) => {
                         ui.scroll_from_bottom = ui.scroll_from_bottom.saturating_sub(5)
                     }
                     _ => {}
@@ -491,6 +546,44 @@ mod tests {
             ui.entries.last(),
             Some(&Entry::Assistant("Halo, dunia".into()))
         );
+    }
+
+    #[test]
+    fn esc_cancels_a_running_turn_instead_of_quitting() {
+        let mut ui = Ui::new("model".into());
+        ui.phase = Phase::Working;
+        assert_eq!(
+            ui.on_key(KeyCode::Esc, KeyModifiers::NONE),
+            KeyAction::Cancel
+        );
+        ui.phase = Phase::Thinking;
+        assert_eq!(
+            ui.on_key(KeyCode::Esc, KeyModifiers::NONE),
+            KeyAction::Cancel
+        );
+    }
+
+    #[test]
+    fn esc_quits_when_the_prompt_is_idle() {
+        let ui = Ui::new("model".into());
+        assert_eq!(ui.on_key(KeyCode::Esc, KeyModifiers::NONE), KeyAction::Quit);
+        assert_eq!(
+            ui.on_key(KeyCode::Char('c'), KeyModifiers::CONTROL),
+            KeyAction::Quit
+        );
+    }
+
+    #[test]
+    fn a_cancelled_turn_rests_the_mascot() {
+        let mut ui = Ui::new("model".into());
+        ui.phase = Phase::Working;
+        ui.entries.push(Entry::Assistant(String::new()));
+        ui.apply(UiEvent::Cancelled);
+        assert_eq!(ui.phase, Phase::Idle);
+        assert!(ui
+            .entries
+            .iter()
+            .any(|e| e == &Entry::Assistant("(dibatalkan)".into())));
     }
 
     #[test]
