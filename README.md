@@ -5,7 +5,7 @@ an embedded web app — persistent memory across sessions, sixty tool schemas, a
 footprint that fits a phone.
 
 [![CI](https://github.com/EXELYN404/axo-terminal/actions/workflows/ci.yml/badge.svg)](https://github.com/EXELYN404/axo-terminal/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-0.1.3-informational)](https://github.com/EXELYN404/axo-terminal/releases)
+[![Version](https://img.shields.io/badge/version-0.1.4-informational)](https://github.com/EXELYN404/axo-terminal/releases)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-1.78%2B-orange)](Cargo.toml)
 

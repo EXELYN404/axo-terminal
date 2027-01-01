@@ -14,6 +14,10 @@ axo local --quant Q8_0            # kuantisasi lain untuk model yang sama
 axo local --model LFM2.5-350M-Uncensored-i1
 ```
 
+Port bawaan `8977` hanya bisa dipakai satu proses. Kalau sudah ada `--serve` yang
+jalan, sesi kedua butuh `--port` lain; kalau tidak, `axo` berhenti sebelum memuat
+bobot dengan pesan yang menyebutkan hal itu.
+
 Entri katalog yang punya `"local": true` juga berjalan otomatis: memilih model
 itu lewat `--model` (atau `AXO_MODEL`) membuat `axo` mengunduh bobotnya di
 terminal lebih dulu, lalu memakai mesin lokal tanpa `OPENAI_API_KEY`.

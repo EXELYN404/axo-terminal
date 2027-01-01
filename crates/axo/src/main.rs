@@ -5,6 +5,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use anyhow::Context;
 use clap::{Parser, Subcommand};
 
 use axo_core::llm::{LlmClient, LlmConfig};
@@ -272,11 +273,20 @@ async fn start_local(
     let (repo, file) = local_file(entry)?;
     let path = axo_local::engine::ensure_weights(&base.home, &entry.id, &repo, &file).await?;
 
+    // Fail before spending two seconds loading weights the loopback port cannot
+    // serve anyway.
+    std::net::TcpListener::bind(("127.0.0.1", port))
+        .with_context(|| format!("port {port} sedang dipakai; pakai --port untuk port lain"))?;
+
     eprintln!("memuat {} dari {}", entry.label, path.display());
     let id = entry.id.clone();
     let model = tokio::task::spawn_blocking(move || axo_local::Model::load(&path, id)).await??;
     let context = entry.context_window.min(model.context_length());
-    let server = axo_local::start(model, entry.id.clone(), port).await?;
+    let server = axo_local::start(model, entry.id.clone(), port)
+        .await
+        .with_context(|| {
+            format!("tidak bisa melayani 127.0.0.1:{port}; pakai --port untuk port lain")
+        })?;
     eprintln!(
         "{} siap · {} · context {} token · tanpa llama.cpp",
         entry.label, server.base_url, context
@@ -369,7 +379,7 @@ async fn main() -> anyhow::Result<()> {
                 let path =
                     axo_local::engine::ensure_weights(&resolved.home, &entry.id, &repo, &file)
                         .await?;
-                println!("{} siap: {}", entry.label, path.display());
+                println!("{} tersimpan: {}", entry.label, path.display());
                 return Ok(());
             }
 
@@ -524,6 +534,7 @@ async fn run_once(
             ..AgentConfig::default()
         },
     );
+    agent.set_compact_prompt(options.compact_prompt);
     agent.hydrate()?;
     match agent.run_turn(&prompt, &mut Printer).await {
         Ok(outcome) => {
