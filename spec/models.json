@@ -1,0 +1,47 @@
+{
+  "$comment": "Model catalogue behind the picker in the TUI and the web UI. `base_url` must expose the OpenAI chat-completions API. Override or extend it with ~/.axo/models.json (same shape, groups merged by id).",
+  "groups": [
+    {
+      "id": "umum",
+      "label": "Model umum",
+      "models": [
+        {
+          "id": "qwen2.5-7b-instruct",
+          "label": "Qwen2.5 7B Instruct",
+          "base_url": "http://127.0.0.1:8975/v1",
+          "context_window": 32000,
+          "note": "7B q4 · ±6 tok/s di 4 core · tool calling paling rapi"
+        }
+      ]
+    },
+    {
+      "id": "uncensored",
+      "label": "Uncensored",
+      "models": [
+        {
+          "id": "LFM2.5-350M-Uncensored-i1",
+          "label": "LFM2.5 350M Uncensored",
+          "base_url": "http://127.0.0.1:8976/v1",
+          "context_window": 8192,
+          "hf_repo": "mradermacher/LFM2.5-350M-Uncensored-i1-GGUF",
+          "quant": "Q4_K_M",
+          "note": "350M · ±40 tok/s · tanpa penolakan, tool calling terbatas"
+        }
+      ]
+    },
+    {
+      "id": "cloud",
+      "label": "Cloud",
+      "models": [
+        {
+          "id": "gpt-4.1-mini",
+          "label": "GPT-4.1 mini",
+          "base_url": "https://api.openai.com/v1",
+          "context_window": 128000,
+          "api_key_env": "OPENAI_API_KEY",
+          "note": "butuh OPENAI_API_KEY · paling kuat, berbayar"
+        }
+      ]
+    }
+  ]
+}

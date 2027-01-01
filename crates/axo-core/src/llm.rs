@@ -71,7 +71,9 @@ impl LlmConfig {
 #[derive(Clone)]
 pub struct LlmClient {
     http: reqwest::Client,
-    config: LlmConfig,
+    /// Swapped in place when the user picks another model in the UI, so every
+    /// holder of this client (agent, media tools, sub-agents) follows along.
+    config: std::sync::Arc<std::sync::RwLock<LlmConfig>>,
 }
 
 pub type DeltaStream = Pin<Box<dyn Stream<Item = Result<StreamDelta, LlmError>> + Send>>;
@@ -86,16 +88,31 @@ impl LlmClient {
             .pool_max_idle_per_host(2)
             .tcp_keepalive(Duration::from_secs(60))
             .build()?;
-        Ok(Self { http, config })
+        Ok(Self {
+            http,
+            config: std::sync::Arc::new(std::sync::RwLock::new(config)),
+        })
     }
 
-    pub fn config(&self) -> &LlmConfig {
-        &self.config
+    pub fn config(&self) -> LlmConfig {
+        self.config.read().expect("llm config lock").clone()
+    }
+
+    /// Points this client at another model, optionally another endpoint.
+    pub fn set_model(&self, model: impl Into<String>, base_url: impl Into<String>) {
+        let mut config = self.config.write().expect("llm config lock");
+        config.model = model.into();
+        config.base_url = base_url.into();
+    }
+
+    pub fn set_api_key(&self, api_key: impl Into<String>) {
+        self.config.write().expect("llm config lock").api_key = api_key.into();
     }
 
     pub fn request_body(&self, messages: &[ChatMessage], tools: &[Value]) -> Value {
+        let config = self.config();
         let mut body = json!({
-            "model": self.config.model,
+            "model": config.model,
             "messages": messages,
             "stream": true,
         });
@@ -103,13 +120,13 @@ impl LlmClient {
             body["tools"] = json!(tools);
             body["tool_choice"] = json!("auto");
         }
-        if let Some(max_tokens) = self.config.max_tokens {
+        if let Some(max_tokens) = config.max_tokens {
             body["max_tokens"] = json!(max_tokens);
         }
-        if let Some(temperature) = self.config.temperature {
+        if let Some(temperature) = config.temperature {
             body["temperature"] = json!(temperature);
         }
-        if self.config.stream_usage {
+        if config.stream_usage {
             body["stream_options"] = json!({ "include_usage": true });
         }
         body
@@ -123,12 +140,13 @@ impl LlmClient {
         tools: &[Value],
     ) -> Result<DeltaStream, LlmError> {
         let body = self.request_body(messages, tools);
-        let idle = Duration::from_secs(self.config.timeout_secs.max(1));
+        let config = self.config();
+        let idle = Duration::from_secs(config.timeout_secs.max(1));
         let response = tokio::time::timeout(
             idle,
             self.http
-                .post(self.config.chat_completions_url())
-                .bearer_auth(&self.config.api_key)
+                .post(config.chat_completions_url())
+                .bearer_auth(&config.api_key)
                 .header("accept", "text/event-stream")
                 .json(&body)
                 .send(),

@@ -42,8 +42,13 @@
       </div>
       <div class="dynamic-island" aria-hidden="true"></div>
 
-      <div class="app">
+      <div class="app" id="app" data-view="home">
         <header class="nav">
+          <button id="back-home" class="icon-btn nav-back" type="button" aria-label="Beranda" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M14.5 5 7.5 12l7 7" />
+            </svg>
+          </button>
           <span class="avatar-ring axo-frame" id="axo-frame" data-phase="idle">
             <span class="avatar" id="axo"><span class="companion-avatar motion-keep alive" aria-hidden="true">
   <span class="companion-body"></span>
@@ -57,6 +62,12 @@
             <span class="status" id="phase" data-phase="idle">siap</span>
           </div>
           <div class="nav-actions">
+            <button id="open-models" class="icon-btn" type="button" aria-label="Pilih model">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="7" y="7" width="10" height="10" rx="2.5" />
+                <path d="M12 3v4M12 17v4M3 12h4M17 12h4" />
+              </svg>
+            </button>
             <button id="open-sessions" class="icon-btn" type="button" aria-label="Daftar percakapan">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M4 7h16M4 12h16M4 17h10" />
@@ -69,6 +80,36 @@
             </button>
           </div>
         </header>
+
+        <main id="home" class="home" aria-label="Beranda">
+          <div class="home-hero">
+            <span class="home-mascot axo-frame" data-phase="idle" aria-hidden="true">
+              <span class="home-avatar" id="home-axo"></span>
+            </span>
+            <h1>AXO AGENT</h1>
+            <p class="home-sub">Agen terminal di perangkat ini. Pilih model, lalu mulai.</p>
+          </div>
+
+          <button class="model-card" id="model-card" type="button">
+            <span class="model-card-body">
+              <span class="model-card-kicker">Model</span>
+              <strong id="model-name">memuat…</strong>
+              <small id="model-note"></small>
+            </span>
+            <span class="model-card-pill" id="model-pill" data-status="ready">siap</span>
+            <span class="chev" aria-hidden="true">›</span>
+          </button>
+
+          <button class="home-cta" id="home-new" type="button">Percakapan baru</button>
+
+          <section class="home-recent" aria-label="Percakapan terakhir">
+            <div class="home-recent-head">
+              <h2>Terakhir</h2>
+              <button id="home-all" class="link-btn" type="button">Semua</button>
+            </div>
+            <div id="home-recent-list" class="recent-list"></div>
+          </section>
+        </main>
 
         <main id="transcript" class="transcript" aria-live="polite">
           <div class="daybreak">Hari ini</div>
@@ -97,6 +138,19 @@
       </div>
 
       <div class="home-indicator" aria-hidden="true"></div>
+
+      <div class="sheet" id="models-sheet" data-open="false" aria-hidden="true">
+        <div class="sheet-backdrop" data-close></div>
+        <section class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="models-sheet-title">
+          <span class="grabber" aria-hidden="true"></span>
+          <div class="sheet-head">
+            <h2 id="models-sheet-title">Pilih model</h2>
+            <button class="sheet-done" type="button" data-close>Selesai</button>
+          </div>
+          <div class="sheet-list" id="model-groups"></div>
+          <p class="sheet-foot">Model di luar katalog: taruh <code>~/.axo/models.json</code> dengan bentuk yang sama.</p>
+        </section>
+      </div>
 
       <div class="sheet" id="sessions-sheet" data-open="false" aria-hidden="true">
         <div class="sheet-backdrop" data-close></div>

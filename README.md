@@ -40,6 +40,7 @@ export AXO_API_KEY=...           # atau OPENAI_API_KEY
 ./target/release/axo run "jelaskan isi repo ini"  # sekali jalan
 ./target/release/axo banner      # cetak maskot
 ./target/release/axo doctor      # konfigurasi + kontrak tool
+./target/release/axo models      # daftar model yang bisa dipilih
 ```
 
 Variabel lingkungan: `AXO_API_KEY`, `AXO_BASE_URL` (default
@@ -64,6 +65,40 @@ Opsional, mengaktifkan tool yang butuh layanan luar:
 | `AXO_IMAGE_MODEL` | `image_generate` (default `gpt-image-1`) |
 | `AXO_TTS_MODEL` | `text_to_speech` (default `gpt-4o-mini-tts`) |
 | `DISCORD_BOT_TOKEN` | `discord` / `discord_admin` (REST, tanpa gateway) |
+
+## Pemilihan model
+
+`spec/models.json` adalah katalog model: `axo models` mencetaknya di terminal,
+`axo serve` menampilkannya sebagai picker di GUI/web, dan TUI tetap memakai
+`--model <id>`. Tiap entri punya `id` (juga dipakai sebagai nama model ke
+provider), `base_url`, `context_window`, dan catatan singkat. Katalog itu dibekukan di dalam binary,
+lalu ditimpa `~/.axo/models.json` (bentuk sama, grup digabung per `id`), dan
+model yang dipakai saat `axo` dijalankan selalu ikut terdaftar di grup
+`Dari AXO_MODEL` supaya picker tidak pernah menyembunyikan model yang aktif.
+
+Model yang butuh kunci API menyebut nama variabelnya di `api_key_env`; selama
+variabel itu kosong, barisnya tampil "butuh kunci" dan penolakan datang dari
+server, bukan dari UI.
+
+Grup `Uncensored` sengaja berdiri sendiri, tidak dicampur ke grup model umum:
+
+| Model | Endpoint | Catatan |
+|---|---|---|
+| `LFM2.5-350M-Uncensored-i1` | `http://127.0.0.1:8976/v1` | [mradermacher/LFM2.5-350M-Uncensored-i1-GGUF](https://huggingface.co/mradermacher/LFM2.5-350M-Uncensored-i1-GGUF), Q4_K_M |
+
+Menyiapkan model uncensored di mesin ini:
+
+```sh
+curl -L -o /tmp/models/lfm25/LFM2.5-350M-Uncensored.i1-Q4_K_M.gguf \
+  https://huggingface.co/mradermacher/LFM2.5-350M-Uncensored-i1-GGUF/resolve/main/LFM2.5-350M-Uncensored.i1-Q4_K_M.gguf
+llama-server -m /tmp/models/lfm25/LFM2.5-350M-Uncensored.i1-Q4_K_M.gguf \
+  --port 8976 -c 8192 -t 4 --jinja
+```
+
+Pilihan model disimpan di `settings` SQLite (`active_model`) dan dipulihkan saat
+`axo serve` hidup lagi. Saat model diganti, `LlmClient` (satu `Arc` yang dipakai
+agent, tool media, dan sub-agent) dipindah ke `base_url` baru dan budget konteks
+ikut disesuaikan, jadi tidak perlu restart.
 
 ## Endpoint Web
 
@@ -104,6 +139,7 @@ menghentikan turn: perintah `terminal` yang sedang jalan ikut dimatikan.
 | `crates/axo-web` | server axum + rust-embed, chat SSE, aset web embedded |
 | `crates/axo` | binary `axo` |
 | `spec/axo-contract.json` | 60 skema tool + 10 konstanta prompt (dibekukan; nama upstream ditulis ulang saat dimuat) |
+| `spec/models.json` | katalog model untuk picker (ditimpa `~/.axo/models.json`) |
 | `assets/axo-mascot/` | paket maskot asli (50 berkas) + `PROVENANCE.md` |
 | `assets/web/` | UI web: `index.html`, `app.css`, `app.js`, `companion-avatar.css` |
 | `.github/workflows/ci.yml` | CI: fmt, clippy, test, smoke, artefak rilis |

@@ -72,6 +72,8 @@ enum Command {
     Banner,
     /// Report configuration and the embedded tool contract.
     Doctor,
+    /// List the models the picker offers.
+    Models,
 }
 
 struct Resolved {
@@ -137,6 +139,36 @@ fn executor(resolved: &Resolved, client: &Arc<LlmClient>) -> ToolExecutor {
             resolved.workspace.clone(),
             resolved.home.clone(),
         )))
+}
+
+/// The bundled catalogue plus the operator's `~/.axo/models.json`.
+fn models_catalog(resolved: &Resolved) -> axo_core::Catalog {
+    use axo_core::models::Catalog;
+    let mut catalog = Catalog::bundled();
+    let path = resolved.home.join("models.json");
+    if let Ok(text) = std::fs::read_to_string(&path) {
+        match Catalog::parse(&text) {
+            Ok(user) => catalog.absorb(user),
+            Err(err) => eprintln!("ignoring {}: {err}", path.display()),
+        }
+    }
+    if catalog.find(&resolved.model).is_none() {
+        catalog.insert(
+            "aktif",
+            "Dari AXO_MODEL",
+            axo_core::ModelEntry {
+                id: resolved.model.clone(),
+                label: resolved.model.clone(),
+                base_url: resolved.base_url.clone(),
+                context_window: resolved.context_window,
+                note: "model yang dipakai saat axo dijalankan".into(),
+                hf_repo: None,
+                quant: None,
+                api_key_env: None,
+            },
+        );
+    }
+    catalog
 }
 
 fn client(resolved: &Resolved) -> anyhow::Result<Arc<LlmClient>> {
@@ -214,6 +246,22 @@ async fn main() -> anyhow::Result<()> {
             );
             println!("context    : {} tokens", resolved.context_window);
             println!("prompts    : {}", contract.prompts.len());
+            Ok(())
+        }
+        Command::Models => {
+            let catalog = models_catalog(&resolved);
+            for group in &catalog.groups {
+                println!("{}", group.label);
+                for entry in &group.models {
+                    let marker = if entry.id == resolved.model { "*" } else { " " };
+                    println!(
+                        " {marker} {:<28} {:<40} {}",
+                        entry.id, entry.label, entry.note
+                    );
+                }
+            }
+            println!();
+            println!("* model aktif · pilih dengan --model <id> atau dari GUI");
             Ok(())
         }
         Command::Run { prompt } => {

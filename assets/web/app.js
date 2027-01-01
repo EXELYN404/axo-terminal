@@ -16,6 +16,21 @@ const sessionList = document.getElementById("session-list");
 const newSession = document.getElementById("new-session");
 const openSessions = document.getElementById("open-sessions");
 const sheet = document.getElementById("sessions-sheet");
+const app = document.getElementById("app");
+const homeEl = document.getElementById("home");
+const homeAxo = document.getElementById("home-axo");
+const homeMascot = document.querySelector(".home-mascot");
+const modelCard = document.getElementById("model-card");
+const modelName = document.getElementById("model-name");
+const modelNote = document.getElementById("model-note");
+const modelPill = document.getElementById("model-pill");
+const homeNew = document.getElementById("home-new");
+const homeAll = document.getElementById("home-all");
+const homeRecentList = document.getElementById("home-recent-list");
+const modelsSheet = document.getElementById("models-sheet");
+const modelGroups = document.getElementById("model-groups");
+const openModels = document.getElementById("open-models");
+const backHome = document.getElementById("back-home");
 
 let busy = false;
 const TOKEN_KEY = "axo_token";
@@ -58,13 +73,35 @@ const PHASE_LABELS = {
   error: "gagal",
 };
 
-function setPhase(phase) {
-  phaseEl.textContent = PHASE_LABELS[phase] ?? phase;
+let currentPhase = "idle";
+let modelLabel = "";
+
+/// The nav subtitle carries the phase while chatting and the model on the home
+/// screen, so the answer to "which model is this?" is always on screen.
+function renderNavStatus() {
+  const onHome = app.dataset.view === "home";
+  const phase = onHome ? "idle" : currentPhase;
+  const text = onHome
+    ? modelLabel || "siap"
+    : PHASE_LABELS[currentPhase] ?? currentPhase;
+  phaseEl.textContent = text;
   phaseEl.dataset.phase = phase;
   // The ring drives the CSS animation, the avatar drives the headphones.
   frame.dataset.phase = phase;
-  axo.classList.toggle("working", phase === "working");
-  axo.classList.toggle("alive", phase !== "idle");
+  homeMascot.dataset.phase = phase;
+  axo.classList.toggle("working", !onHome && currentPhase === "working");
+  axo.classList.toggle("alive", !onHome && currentPhase !== "idle");
+}
+
+function setPhase(phase) {
+  currentPhase = phase;
+  renderNavStatus();
+}
+
+function setView(view) {
+  app.dataset.view = view;
+  backHome.hidden = view === "home";
+  renderNavStatus();
 }
 
 // ---------------------------------------------------------------- transcript
@@ -187,10 +224,9 @@ function clearTranscript() {
   typing = null;
 }
 
-const EMPTY_GREETING = "Halo. Saya AXO AGENT, agen terminal. Tanyakan apa saja.";
-
 function greeting() {
-  bubble("agent", EMPTY_GREETING);
+  const which = modelLabel ? ` Model aktif: ${modelLabel}.` : "";
+  bubble("agent", `Halo. Saya AXO AGENT, agen terminal.${which} Tanyakan apa saja.`);
   lastGroup = null;
   lastKind = null;
   showSuggestions();
@@ -287,13 +323,193 @@ function renderSessions(sessions) {
   }
 }
 
+let lastSessions = [];
+
+const STATUS_LABELS = {
+  ready: "siap",
+  offline: "belum aktif",
+  needs_key: "butuh kunci",
+};
+
+const STATUS_HINTS = {
+  offline: "endpoint belum menjawab — jalankan model-nya dulu",
+  needs_key: "kunci API belum diset di server",
+};
+
+function renderRecent(sessions) {
+  homeRecentList.replaceChildren();
+  const recent = sessions.slice(0, 3);
+  if (!recent.length) {
+    const empty = document.createElement("p");
+    empty.className = "row-empty";
+    empty.textContent = "Belum ada percakapan. Mulai yang baru di atas.";
+    homeRecentList.append(empty);
+    return;
+  }
+  for (const session of recent) {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "row-item";
+    const text = document.createElement("span");
+    text.className = "row-text";
+    const title = document.createElement("strong");
+    title.textContent = session.title || "Tanpa judul";
+    const meta = document.createElement("small");
+    meta.textContent = `${session.messages} pesan · ${relativeTime(session.updated_at)}`;
+    text.append(title, meta);
+    const chev = document.createElement("span");
+    chev.className = "row-check";
+    chev.textContent = "›";
+    row.append(text, chev);
+    row.addEventListener("click", () => activate(session.id));
+    homeRecentList.append(row);
+  }
+}
+
 async function loadSessions() {
   const response = await apiFetch("/api/sessions");
   if (!response.ok) return null;
   const sessions = await response.json();
+  lastSessions = sessions;
   renderSessions(sessions);
+  renderRecent(sessions);
   activeSession = sessions.find((session) => session.active)?.id ?? null;
   return activeSession;
+}
+
+// ------------------------------------------------------------ model picker
+
+let modelGroupsData = [];
+let activeModelId = null;
+
+function flatModels() {
+  return modelGroupsData.flatMap((group) => group.models);
+}
+
+function findModel(id) {
+  return flatModels().find((model) => model.id === id) ?? null;
+}
+
+function renderModelCard() {
+  const model = findModel(activeModelId);
+  if (!model) {
+    modelName.textContent = "belum ada model";
+    modelNote.textContent = "set AXO_MODEL saat menjalankan axo";
+    modelPill.dataset.status = "offline";
+    modelPill.textContent = STATUS_LABELS.offline;
+    return;
+  }
+  modelLabel = model.label;
+  modelName.textContent = model.label;
+  modelNote.textContent = model.note || model.base_url;
+  modelPill.dataset.status = model.status;
+  modelPill.textContent = STATUS_LABELS[model.status] ?? model.status;
+  modelPill.title = STATUS_HINTS[model.status] ?? "";
+  document.title = `AXO AGENT · ${model.label}`;
+  renderNavStatus();
+}
+
+function renderModelGroups() {
+  modelGroups.replaceChildren();
+  for (const group of modelGroupsData) {
+    const section = document.createElement("div");
+    section.className = "model-group";
+    const heading = document.createElement("h3");
+    heading.textContent = group.label;
+    section.append(heading);
+
+    for (const model of group.models) {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "model-row";
+      row.setAttribute("aria-current", model.active ? "true" : "false");
+      row.dataset.id = model.id;
+      row.dataset.status = model.status;
+
+      const text = document.createElement("span");
+      text.className = "model-row-text";
+      const title = document.createElement("strong");
+      title.textContent = model.label;
+      const note = document.createElement("small");
+      note.textContent = model.note || model.base_url;
+      text.append(title, note);
+      if (model.hf_repo) {
+        const repo = document.createElement("code");
+        repo.textContent = `${model.hf_repo}${model.quant ? ` · ${model.quant}` : ""}`;
+        text.append(repo);
+      }
+
+      const pill = document.createElement("span");
+      pill.className = "model-row-pill";
+      pill.dataset.status = model.status;
+      pill.textContent = STATUS_LABELS[model.status] ?? model.status;
+
+      const check = document.createElement("span");
+      check.className = "model-check";
+      check.textContent = model.active ? "✓" : "";
+
+      row.append(text, pill, check);
+      row.addEventListener("click", () => chooseModel(model.id));
+      section.append(row);
+    }
+    modelGroups.append(section);
+  }
+}
+
+async function loadModels() {
+  const response = await apiFetch("/api/models");
+  if (!response.ok) return;
+  modelGroupsData = await response.json();
+  activeModelId = flatModels().find((model) => model.active)?.id ?? null;
+  renderModelCard();
+  renderModelGroups();
+}
+
+function toast(text) {
+  const node = document.createElement("div");
+  node.className = "toast";
+  node.textContent = text;
+  document.querySelector(".device").append(node);
+  requestAnimationFrame(() => node.classList.add("in"));
+  setTimeout(() => {
+    node.classList.remove("in");
+    setTimeout(() => node.remove(), 260);
+  }, 2600);
+}
+
+async function chooseModel(id) {
+  const current = findModel(id);
+  if (!current) return;
+  if (id === activeModelId) {
+    closeModels();
+    return;
+  }
+  const response = await apiFetch("/api/models/select", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ id }),
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    toast(body.error ?? `gagal memilih model (${response.status})`);
+    await loadModels();
+    return;
+  }
+  await loadModels();
+  closeModels();
+  toast(`model: ${findModel(id)?.label ?? id}`);
+}
+
+function openModelsSheet() {
+  modelsSheet.dataset.open = "true";
+  modelsSheet.setAttribute("aria-hidden", "false");
+  loadModels();
+}
+
+function closeModels() {
+  modelsSheet.dataset.open = "false";
+  modelsSheet.setAttribute("aria-hidden", "true");
+  openModels.focus({ preventScroll: true });
 }
 
 async function showSession(id) {
@@ -321,6 +537,7 @@ async function activate(id) {
   activeSession = id;
   closeSheet();
   await loadSessions();
+  setView("chat");
   await showSession(id);
   input.focus();
 }
@@ -344,24 +561,46 @@ for (const closer of sheet.querySelectorAll("[data-close]")) {
 }
 
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && sheet.dataset.open === "true") closeSheet();
+  if (event.key !== "Escape") return;
+  if (sheet.dataset.open === "true") closeSheet();
+  if (modelsSheet.dataset.open === "true") closeModels();
 });
 
-newSession.addEventListener("click", async () => {
+openModels.addEventListener("click", openModelsSheet);
+modelCard.addEventListener("click", openModelsSheet);
+
+for (const closer of modelsSheet.querySelectorAll("[data-close]")) {
+  closer.addEventListener("click", closeModels);
+}
+
+backHome.addEventListener("click", async () => {
+  setView("home");
+  await loadSessions();
+});
+
+homeAll.addEventListener("click", openSheet);
+
+// One helper so the nav button and the home card start a conversation the same way.
+async function startConversation() {
   if (busy) return;
   const response = await apiFetch("/api/sessions", { method: "POST" });
   if (!response.ok) {
-    chip("gagal membuat percakapan", "error");
+    toast("gagal membuat percakapan");
     return;
   }
   const created = await response.json();
   activeSession = created.id;
   clearTranscript();
+  setView("chat");
   greeting();
   closeSheet();
   await loadSessions();
   input.focus();
-});
+}
+
+homeNew.addEventListener("click", startConversation);
+
+newSession.addEventListener("click", startConversation);
 
 // ------------------------------------------------------------------- a turn
 
@@ -513,16 +752,14 @@ input.addEventListener("keydown", (event) => {
 apiFetch("/api/status")
   .then((response) => response.json())
   .then((status) => {
-    document.title = `AXO AGENT · ${status.model}`;
     phaseEl.title = `${status.functional_tools}/${status.tools} tool siap · ${status.toolsets} toolset`;
   })
   .catch(() => {});
 
+homeAxo.innerHTML = AVATAR_HTML;
+setView("home");
 setPhase("idle");
 
-loadSessions().then((active) => {
-  if (active) showSession(active);
-  else greeting();
-});
-
-input.focus();
+// The app opens on the home screen: the model is chosen (and visible) before
+// the first message instead of being whatever the server happened to boot with.
+Promise.all([loadModels(), loadSessions()]).finally(() => renderModelCard());

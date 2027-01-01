@@ -10,6 +10,8 @@
 //! * `GET  /api/status`           — name, model, session, tool coverage, phase
 //! * `POST /api/chat`             — a turn, streamed as SSE (`phase`/`text`/`tool`)
 //! * `GET  /api/sessions`         — conversation list
+//! * `GET  /api/models`           — the model catalogue, grouped, with health
+//! * `POST /api/models/select`    — switch the model for every surface
 //! * `GET  /api/sessions/:id`     — one conversation's messages
 //! * `GET  /api/tools`            — the 60 contract tools and what they need
 //! * `GET/PUT /api/memory`        — MEMORY.md and USER.md
@@ -17,6 +19,7 @@
 //! * `GET  /api/todos`            — the plan
 //! * `GET  /healthz`              — liveness for a 24-hour run
 
+use std::collections::HashMap;
 use std::convert::Infallible;
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -33,6 +36,7 @@ use axum::{Json, Router};
 use futures::stream::Stream;
 use rust_embed::RustEmbed;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use tokio::sync::{mpsc, Mutex};
 use tokio_stream::wrappers::UnboundedReceiverStream;
 
@@ -40,12 +44,17 @@ use axo_core::agent::{Agent, AgentError, TurnObserver};
 use axo_core::cancel::CancelToken;
 use axo_core::llm::LlmClient;
 use axo_core::memory::{MemoryFiles, Store};
+use axo_core::models::{Catalog, ModelEntry};
 use axo_core::presence::Phase;
 use axo_core::tools::ToolResult;
 
 pub const WEB_NAME: &str = "AXO AGENT";
 /// SQLite key holding the conversation to reopen after a restart.
 const ACTIVE_SESSION_KEY: &str = "active_session";
+/// SQLite key holding the model the user picked last.
+const ACTIVE_MODEL_KEY: &str = "active_model";
+/// How long a "is this model reachable" answer is trusted.
+const PROBE_TTL: std::time::Duration = std::time::Duration::from_secs(15);
 /// Conversation the web server starts in when nothing has been chosen yet.
 #[cfg(test)]
 const DEFAULT_SESSION_ID: &str = "web";
@@ -57,7 +66,12 @@ struct Assets;
 #[derive(Clone)]
 pub struct AppState {
     pub agent: Arc<Mutex<Agent<LlmClient>>>,
-    pub model: String,
+    /// The model the next turn goes to; swapped by `/api/models/select`.
+    pub model: Arc<Mutex<String>>,
+    /// Groups and entries offered by the picker.
+    pub catalog: Arc<Mutex<Catalog>>,
+    /// Cached reachability per base URL.
+    pub probe: Arc<Mutex<HashMap<String, (std::time::Instant, Probe)>>>,
     pub session_id: String,
     pub home: PathBuf,
     pub workspace: PathBuf,
@@ -78,6 +92,8 @@ pub fn router(state: AppState) -> Router {
         .route("/memory", get(memory).put(write_memory))
         .route("/skills", get(skills))
         .route("/todos", get(todos))
+        .route("/models", get(models))
+        .route("/models/select", post(select_model))
         .route("/sessions", get(sessions).post(create_session))
         .route(
             "/sessions/{id}",
@@ -256,6 +272,7 @@ struct StatusBody {
     name: &'static str,
     version: &'static str,
     model: String,
+    model_label: Option<String>,
     session: String,
     tools: usize,
     functional_tools: usize,
@@ -267,10 +284,18 @@ struct StatusBody {
 
 async fn status(State(state): State<AppState>) -> Json<StatusBody> {
     let (functional, gated) = axo_core::coverage();
+    let model = state.model.lock().await.clone();
+    let label = state
+        .catalog
+        .lock()
+        .await
+        .label_of(&model)
+        .map(str::to_string);
     Json(StatusBody {
         name: WEB_NAME,
         version: env!("CARGO_PKG_VERSION"),
-        model: state.model.clone(),
+        model,
+        model_label: label,
         session: state.session_id.clone(),
         tools: axo_core::tools().len(),
         functional_tools: functional,
@@ -301,6 +326,149 @@ async fn tools() -> Json<Vec<ToolBody>> {
             })
             .collect(),
     )
+}
+
+/// How a model's endpoint answers right now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Probe {
+    /// The endpoint answered; the model can be selected.
+    Ready,
+    /// Nothing is listening, so the model needs to be started first.
+    Offline,
+    /// The endpoint needs an API key this process does not have.
+    NeedsKey,
+}
+
+#[derive(Serialize)]
+struct ModelView {
+    id: String,
+    label: String,
+    base_url: String,
+    context_window: usize,
+    note: String,
+    hf_repo: Option<String>,
+    quant: Option<String>,
+    active: bool,
+    status: Probe,
+}
+
+#[derive(Serialize)]
+struct GroupView {
+    id: String,
+    label: String,
+    models: Vec<ModelView>,
+}
+
+async fn models(State(state): State<AppState>) -> Json<Vec<GroupView>> {
+    let catalog = state.catalog.lock().await.clone();
+    let active = state.model.lock().await.clone();
+    let mut groups = Vec::with_capacity(catalog.groups.len());
+    for group in &catalog.groups {
+        let mut entries = Vec::with_capacity(group.models.len());
+        for entry in &group.models {
+            entries.push(ModelView {
+                id: entry.id.clone(),
+                label: entry.label.clone(),
+                base_url: entry.base_url.clone(),
+                context_window: entry.context_window,
+                note: entry.note.clone(),
+                hf_repo: entry.hf_repo.clone(),
+                quant: entry.quant.clone(),
+                active: entry.id == active,
+                status: probe_model(&state, entry).await,
+            });
+        }
+        groups.push(GroupView {
+            id: group.id.clone(),
+            label: group.label.clone(),
+            models: entries,
+        });
+    }
+    Json(groups)
+}
+
+/// Cached `GET {base_url}/models`: a picker that blocks for seconds because a
+/// model is off would feel broken, and the answer changes slowly.
+async fn probe_model(state: &AppState, entry: &ModelEntry) -> Probe {
+    if let Some(env) = entry.api_key_env.as_deref() {
+        if std::env::var(env)
+            .map(|key| key.trim().is_empty())
+            .unwrap_or(true)
+        {
+            return Probe::NeedsKey;
+        }
+    }
+    if let Some((at, probe)) = state.probe.lock().await.get(&entry.base_url) {
+        if at.elapsed() < PROBE_TTL {
+            return *probe;
+        }
+    }
+    let probe = match reqwest::Client::builder()
+        .timeout(std::time::Duration::from_millis(900))
+        .build()
+    {
+        Ok(client) => {
+            let url = format!("{}/models", entry.base_url.trim_end_matches('/'));
+            match client.get(url).send().await {
+                Ok(response) if response.status().is_success() => Probe::Ready,
+                _ => Probe::Offline,
+            }
+        }
+        Err(_) => Probe::Offline,
+    };
+    state
+        .probe
+        .lock()
+        .await
+        .insert(entry.base_url.clone(), (std::time::Instant::now(), probe));
+    probe
+}
+
+#[derive(Deserialize)]
+struct SelectModel {
+    id: String,
+}
+
+/// Points every surface at another model. The turn loop, the media tools and
+/// the sub-agents share one `LlmClient`, so swapping it here is enough.
+async fn select_model(State(state): State<AppState>, Json(body): Json<SelectModel>) -> Response {
+    let entry = state.catalog.lock().await.find(&body.id).cloned();
+    let Some(entry) = entry else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": "model tidak dikenal" })),
+        )
+            .into_response();
+    };
+    if probe_model(&state, &entry).await == Probe::NeedsKey {
+        let env = entry.api_key_env.clone().unwrap_or_default();
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({ "error": format!("set {env} dulu untuk memakai {}", entry.label) })),
+        )
+            .into_response();
+    }
+    let mut agent = state.agent.lock().await;
+    agent
+        .backend()
+        .set_model(entry.id.clone(), entry.base_url.clone());
+    if let Some(env) = entry.api_key_env.as_deref() {
+        if let Ok(key) = std::env::var(env) {
+            agent.backend().set_api_key(key);
+        }
+    }
+    agent.set_context_window(entry.context_window);
+    let _ = agent.store().kv_set(ACTIVE_MODEL_KEY, &entry.id);
+    drop(agent);
+    *state.model.lock().await = entry.id.clone();
+    tracing::info!("model switched to {} ({})", entry.label, entry.base_url);
+    Json(json!({
+        "model": entry.id,
+        "label": entry.label,
+        "context_window": entry.context_window,
+    }))
+    .into_response()
 }
 
 #[derive(Serialize, Deserialize)]
@@ -697,9 +865,14 @@ pub async fn serve(options: ServeOptions, client: LlmClient) -> anyhow::Result<(
     agent.hydrate()?;
     resume_last_session(&mut agent)?;
 
+    let catalog = catalog_for(&home, &options.model, client_model(&agent));
+    let active = restore_model(&mut agent, &catalog);
+
     let state = AppState {
         agent: Arc::new(Mutex::new(agent)),
-        model: options.model.clone(),
+        model: Arc::new(Mutex::new(active)),
+        catalog: Arc::new(Mutex::new(catalog)),
+        probe: Arc::new(Mutex::new(HashMap::new())),
         session_id: options.session_id.clone(),
         home: home.clone(),
         workspace: options.workspace.clone(),
@@ -715,6 +888,74 @@ pub async fn serve(options: ServeOptions, client: LlmClient) -> anyhow::Result<(
     tracing::info!("{WEB_NAME} web UI on http://{addr}");
     axum::serve(listener, router(state)).await?;
     Ok(())
+}
+
+/// The model the client is configured with right now.
+fn client_model(agent: &Agent<LlmClient>) -> String {
+    agent.backend().config().model
+}
+
+/// Bundled catalogue, plus the operator's `~/.axo/models.json`, plus whatever
+/// model this process was started with. A model the catalogue does not know
+/// still gets a slot, so the picker never lies about what is running.
+fn catalog_for(home: &std::path::Path, started_with: &str, current: String) -> Catalog {
+    let mut catalog = Catalog::bundled();
+    let path = home.join("models.json");
+    if let Ok(text) = std::fs::read_to_string(&path) {
+        match Catalog::parse(&text) {
+            Ok(user) => catalog.absorb(user),
+            Err(err) => tracing::warn!("ignoring {}: {err}", path.display()),
+        }
+    }
+    if catalog.find(&current).is_none() {
+        let id = if started_with.trim().is_empty() {
+            current.clone()
+        } else {
+            started_with.to_string()
+        };
+        catalog.insert(
+            "aktif",
+            "Dari AXO_MODEL",
+            ModelEntry {
+                id: current.clone(),
+                label: id,
+                base_url: String::new(),
+                context_window: axo_core::DEFAULT_CONTEXT_WINDOW,
+                note: "model yang dipakai saat axo dijalankan".into(),
+                hf_repo: None,
+                quant: None,
+                api_key_env: None,
+            },
+        );
+    }
+    catalog
+}
+
+/// Re-applies the model picked before the restart, when the catalogue still
+/// knows it. Returns the model id that is actually active.
+fn restore_model(agent: &mut Agent<LlmClient>, catalog: &Catalog) -> String {
+    let current = client_model(agent);
+    let stored = agent
+        .store()
+        .kv_get(ACTIVE_MODEL_KEY)
+        .ok()
+        .flatten()
+        .filter(|id| catalog.find(id).is_some());
+    let Some(id) = stored else {
+        return current;
+    };
+    if id == current {
+        return current;
+    }
+    let Some(entry) = catalog.find(&id) else {
+        return current;
+    };
+    agent
+        .backend()
+        .set_model(entry.id.clone(), entry.base_url.clone());
+    agent.set_context_window(entry.context_window);
+    tracing::info!("resumed with model {id}");
+    id
 }
 
 fn spawn_scheduler(state: AppState) {
@@ -783,7 +1024,9 @@ mod tests {
         agent.hydrate().unwrap();
         AppState {
             agent: Arc::new(Mutex::new(agent)),
-            model: "model".into(),
+            model: Arc::new(Mutex::new("model".to_string())),
+            catalog: Arc::new(Mutex::new(Catalog::bundled())),
+            probe: Arc::new(Mutex::new(HashMap::new())),
             session_id: "web".into(),
             home: dir.clone(),
             workspace: dir,
@@ -1169,6 +1412,97 @@ mod tests {
         assert!(
             state.cancel.lock().await.is_some(),
             "the slot is cleared by the turn task"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_picker_offers_the_uncensored_model_in_its_own_group() {
+        let groups = models(State(state())).await.0;
+        let uncensored = groups
+            .iter()
+            .find(|group| group.id == "uncensored")
+            .expect("uncensored group");
+        assert_eq!(uncensored.models.len(), 1);
+        assert_eq!(uncensored.models[0].id, "LFM2.5-350M-Uncensored-i1");
+        assert_eq!(
+            uncensored.models[0].hf_repo.as_deref(),
+            Some("mradermacher/LFM2.5-350M-Uncensored-i1-GGUF")
+        );
+        let umum = groups.iter().find(|group| group.id == "umum").unwrap();
+        assert!(
+            umum.models
+                .iter()
+                .all(|model| !model.id.contains("Uncensored")),
+            "uncensored models must not be mixed into the general group"
+        );
+    }
+
+    #[tokio::test]
+    async fn selecting_a_model_repoints_the_shared_client() {
+        let state = state();
+        let response = select_model(
+            State(state.clone()),
+            Json(SelectModel {
+                id: "LFM2.5-350M-Uncensored-i1".into(),
+            }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(*state.model.lock().await, "LFM2.5-350M-Uncensored-i1");
+
+        let agent = state.agent.lock().await;
+        let config = agent.backend().config();
+        assert_eq!(config.model, "LFM2.5-350M-Uncensored-i1");
+        assert_eq!(config.base_url, "http://127.0.0.1:8976/v1");
+        assert_eq!(
+            agent.store().kv_get(ACTIVE_MODEL_KEY).unwrap().as_deref(),
+            Some("LFM2.5-350M-Uncensored-i1"),
+            "the choice has to survive a restart"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unknown_model_is_refused() {
+        let state = state();
+        let response = select_model(
+            State(state.clone()),
+            Json(SelectModel {
+                id: "tidak-ada".into(),
+            }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        assert_eq!(*state.model.lock().await, "model", "nothing changed");
+    }
+
+    #[test]
+    fn the_model_started_with_is_always_offered() {
+        let catalog = catalog_for(&fresh_dir(), "mistral-small", "mistral-small".into());
+        let entry = catalog
+            .find("mistral-small")
+            .expect("the env model is listed");
+        assert_eq!(entry.label, "mistral-small");
+        assert_eq!(catalog.groups.last().unwrap().id, "aktif");
+    }
+
+    #[test]
+    fn a_saved_model_is_reapplied_on_startup() {
+        let dir = fresh_dir();
+        let state = state_in(&dir);
+        {
+            let agent = state.agent.blocking_lock();
+            agent
+                .store()
+                .kv_set(ACTIVE_MODEL_KEY, "LFM2.5-350M-Uncensored-i1")
+                .unwrap();
+        }
+        let catalog = Catalog::bundled();
+        let mut agent = state.agent.blocking_lock();
+        let active = restore_model(&mut agent, &catalog);
+        assert_eq!(active, "LFM2.5-350M-Uncensored-i1");
+        assert_eq!(
+            agent.backend().config().base_url,
+            "http://127.0.0.1:8976/v1"
         );
     }
 

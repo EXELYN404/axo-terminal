@@ -24,7 +24,8 @@ impl ToolExecutor {
     }
 
     fn endpoint(&self, provider: &crate::llm::LlmClient, path: &str) -> String {
-        let base = provider.config().base_url.trim_end_matches('/');
+        let config = provider.config();
+        let base = config.base_url.trim_end_matches('/');
         let base = base.trim_end_matches("/chat/completions");
         format!("{base}{path}")
     }
@@ -41,7 +42,7 @@ impl ToolExecutor {
         let response = self
             .http
             .post(self.endpoint(provider, "/images/generations"))
-            .bearer_auth(&provider.config().api_key)
+            .bearer_auth(provider.config().api_key)
             .json(&json!({ "model": model, "prompt": prompt, "size": size, "n": 1 }))
             .send()
             .await
@@ -102,7 +103,7 @@ impl ToolExecutor {
         let response = self
             .http
             .post(self.endpoint(provider, "/audio/speech"))
-            .bearer_auth(&provider.config().api_key)
+            .bearer_auth(provider.config().api_key)
             .json(&body)
             .send()
             .await
@@ -180,7 +181,7 @@ impl ToolExecutor {
         let response = self
             .http
             .post(self.endpoint(provider, "/chat/completions"))
-            .bearer_auth(&provider.config().api_key)
+            .bearer_auth(provider.config().api_key)
             .json(&body)
             .send()
             .await

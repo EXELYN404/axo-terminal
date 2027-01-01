@@ -130,6 +130,8 @@ pub struct Agent<B: ChatBackend> {
     system_prompt: String,
     tools_payload: Vec<Value>,
     budget: Budget,
+    /// Measured cost of the tool schemas, kept so the budget can be rebuilt.
+    schema_tokens: usize,
     /// The last handoff note, so the next compaction merges instead of repeating.
     previous_summary: Option<String>,
     /// Messages the input budget left behind on the last request.
@@ -180,6 +182,7 @@ impl<B: ChatBackend> Agent<B> {
             system_prompt,
             tools_payload,
             budget,
+            schema_tokens,
             previous_summary: None,
             over_budget: 0,
         }
@@ -187,6 +190,22 @@ impl<B: ChatBackend> Agent<B> {
 
     pub fn session_id(&self) -> &str {
         &self.session_id
+    }
+
+    /// The model client, so a caller can repoint it at another provider.
+    pub fn backend(&self) -> &B {
+        &self.backend
+    }
+
+    /// Adopts the context window of a newly selected model and rebuilds the
+    /// input budget around it.
+    pub fn set_context_window(&mut self, window: usize) {
+        if window == 0 || window == self.config.context_window {
+            return;
+        }
+        self.config.context_window = window;
+        self.budget = Budget::new(window, crate::tokens::RESERVE_OUTPUT_TOKENS)
+            .with_tool_schemas(self.schema_tokens);
     }
 
     pub fn store(&self) -> &crate::memory::Store {
