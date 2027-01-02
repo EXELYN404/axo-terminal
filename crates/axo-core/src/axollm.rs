@@ -134,6 +134,15 @@ impl AxoLlm {
         names
     }
 
+    /// Install (or clear) the user's own endpoint. The next turn uses it
+    /// before the free pool, which is what "bring your own key" promises.
+    pub fn set_byok(&mut self, endpoint: Option<Endpoint>) {
+        self.byok = endpoint;
+        if let Ok(mut cooldowns) = self.cooldowns.lock() {
+            cooldowns.clear();
+        }
+    }
+
     pub fn has_byok(&self) -> bool {
         self.byok.is_some()
     }

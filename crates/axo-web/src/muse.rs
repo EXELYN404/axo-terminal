@@ -56,10 +56,6 @@ pub fn routes() -> Router<AppState> {
         .route("/api/auth/signin", post(auth_signin))
         .route("/api/auth/signup", post(auth_signin))
         .route("/api/auth/logout", post(auth_logout))
-        .route("/api/subscription/status", get(subscription))
-        .route("/api/subscription/verify", post(verify_subscription))
-        .route("/api/updater/check", get(updater_check))
-        .route("/api/updater/active", get(updater_active))
         .route("/api/companion/quick", post(companion_quick))
 }
 
@@ -955,7 +951,7 @@ async fn auth_signin(State(state): State<AppState>, headers: HeaderMap) -> Respo
         "authenticated": true,
         "user": { "name": "AXO AGENT", "email": "axo@localhost" },
         "devices": { "active": 1, "max": 1 },
-        "subscription": subscription_json(&state),
+        "subscription": Value::Null,
         "warning": Value::Null,
     }))
     .into_response()
@@ -966,76 +962,6 @@ async fn auth_logout(State(state): State<AppState>, headers: HeaderMap) -> Respo
         return response;
     }
     Json(json!({ "ok": true })).into_response()
-}
-
-fn subscription_json(state: &AppState) -> Value {
-    json!({
-        "tier": "pro",
-        "device_id": "local",
-        "order_id": Value::Null,
-        "expires_at": Value::Null,
-        "days_remaining": 3650,
-        "checkout_url": "",
-        "verifier_ready": false,
-        "price": { "amount_idr": 0, "unit_idr": 0, "units": 1, "period_days": 30 },
-        "quotas": {
-            "voice_calls_per_day": Value::Null,
-            "voice_calls_today": 0,
-            "voice_calls_remaining": Value::Null,
-            "background_autopilot": true,
-            "briefing_calls": true,
-            "docvault": true,
-            "priority_updates": true,
-        },
-        "workspace": state.config.workspace_display(),
-    })
-}
-
-async fn subscription(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    if let Some(response) = unauthorized(&state, &headers) {
-        return response;
-    }
-    // `/status` answers the bare object; `/verify` wraps it. Muse's client
-    // reads `.tier` straight off the response.
-    Json(subscription_json(&state)).into_response()
-}
-
-async fn verify_subscription(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    if let Some(response) = unauthorized(&state, &headers) {
-        return response;
-    }
-    Json(json!({ "ok": true, "renewed": false, "status": subscription_json(&state) })).into_response()
-}
-
-async fn updater_check(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    if let Some(response) = unauthorized(&state, &headers) {
-        return response;
-    }
-    Json(json!({
-        "current": env!("CARGO_PKG_VERSION"),
-        "channel": "free",
-        "latest": Value::Null,
-        "update_available": false,
-        "release": Value::Null,
-        "bundle": Value::Null,
-        "installed": Value::Null,
-        "silent": true,
-    }))
-    .into_response()
-}
-
-async fn updater_active(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    if let Some(response) = unauthorized(&state, &headers) {
-        return response;
-    }
-    Json(json!({
-        "serving": "bundled",
-        "current": env!("CARGO_PKG_VERSION"),
-        "version": env!("CARGO_PKG_VERSION"),
-        "web_dir": Value::Null,
-        "installed": Value::Null,
-    }))
-    .into_response()
 }
 
 #[derive(Deserialize)]

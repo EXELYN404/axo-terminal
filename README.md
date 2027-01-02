@@ -107,27 +107,26 @@ crates/axo-web/src/lib.rs    static serving + auth (cookie `axo_token`)
 crates/axo-web/src/muse.rs   the Muse API contract, answered by axo-core
 ```
 
-Muse speaks its own API; `muse.rs` translates that contract onto the engine
-instead of changing the engine:
+The shell keeps Axo's look but carries Hermes' surfaces. `muse.rs` still answers
+the chat stream and the account gate; everything else comes from the engine:
 
-| Muse surface | Endpoint | Engine |
+| Tab | Endpoint | Engine |
 | --- | --- | --- |
-| Chat stream | `POST /v1/chat` | `Agent::run_turn` — `meta`, `delta`, `tool`, `error` SSE frames |
-| Engine facts | `GET /health`, `GET /api/freellmapi/status` | AxoLLM catalogue, skills count, workspace |
-| BYOK | `GET`/`POST /api/freellmapi/keys`, `DELETE /api/freellmapi/keys/{id}` | key list in the session store |
-| Memory vault | `GET`/`POST /api/memory`, `PATCH`/`DELETE /api/memory/{id}` | `MEMORY.md` + `USER.md` entries |
-| Skills | `GET /api/skills/search` | `AXO_HOME/skills/*` |
-| Projects | `GET /api/projects`, `POST /api/projects/template` | the workspace tree |
-| Files | `GET /api/files`, `/manifest`, `/download` | workspace files, path-checked |
-| Terminal | `POST /api/terminal/exec` | `sh -lc` in the workspace, tool timeout |
-| Run panel | `GET /api/run/runtime`, `POST /api/run/prepare` | platform + project snapshot |
-| Browser | `GET /api/browser/status`, `/fetch` | the engine's HTTP client |
+| Chat | `POST /v1/chat` | `Agent::run_turn` — `meta`, `delta`, `tool`, `error` SSE frames |
+| Skills | `GET`/`POST /api/skills`, `PUT`/`DELETE /api/skills/{name}`, `POST /api/skills/install` | `AXO_HOME/skills/*/SKILL.md`, the files `skills_list` and `skill_view` read |
+| Memory | `GET`/`PUT /api/memory/file?target=memory\|user` | `MEMORY.md` and `USER.md`, byte budget enforced |
+| Workspace | `GET /api/workspace`, `/api/workspace/file`, `POST /api/terminal/exec` | the workspace tree and `sh -lc`, path-checked |
+| Cron | `GET`/`POST /api/cron`, `PATCH`, `DELETE`, `POST /api/cron/{id}/run` | background turns in their own session |
+| Settings | `GET`/`POST /api/engine`, `GET /api/tools` | provider choice (AxoLLM or BYOK), model pin, toolset catalogue |
 
-The composer's mode chip sends `mode`; the engine appends that one line as a
-trailing `## Mode` section, so the Hermes instructions above it stay
-byte-for-byte intact. Every other engine surface (`/api/tools`, `/api/memory`
-files, sessions, `/api/stop`) still answers under its own path for the CLI and
-for future screens.
+The composer carries two chips instead of a mode picker: the provider and model
+answering right now, and the number of loaded toolsets. Tapping either lists the
+real catalogue. Nothing else in the field changed.
+
+Muse's own extras are gone: the subscription pill, the voice-call button and its
+ringtone stack, the plan and updater cards, and the goals, projects and browser
+tabs. Their routes were removed from `muse.rs`; the account gate, the chat
+stream, the terminal panel and the mascot stay.
 
 ## The mascot
 

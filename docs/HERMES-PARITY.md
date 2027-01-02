@@ -179,24 +179,20 @@ so the engine still does not know the web exists.
 | Tool calls with arguments and output | tool cards inside the thread: name, arguments, collapsible output, running/done/failed dot |
 | Stop mid-answer | the composer's send key becomes stop; `POST /api/stop` flips the loop's flag |
 | Queued input while a turn runs | Enter during a turn parks the message in the strip above the composer; it sends in order |
-| `MEMORY.md` / `USER.md` | Memori page, first two segments, edited in place, budget line under the field |
-| `SOUL.md` | Memori page, third segment; replaces the identity line of the prompt |
-| `skills_list` / `skill_view` | Alat page: skill index; a row opens the `SKILL.md` in a sheet |
-| `todo_list` | Todo page, reading the session's stored list |
-| Tool catalogue | Alat page: name, description, and the exact JSON Schema sent to the model |
-| Model choice and rotation | model sheet from the topbar, and the chips on the Alat page |
-| Usage and context | Alat page stats, plus the counters and meter under the composer |
-| Sessions and `session_search` | drawer: day groups, title filter, message search (`GET /api/search`), activate, rename, export, delete |
-| Transcript export | drawer row action and Setelan action → `GET /api/sessions/{id}/export` |
-| Runtime configuration | Setelan page: temperature, iteration cap, context and memory budgets |
-| Environment facts | Setelan page: workspace, home, bind, provider, BYOK, tool timeout |
-| Composer modes | mode chip: one instruction line appended after the user's words, stripped from the transcript |
+| `MEMORY.md` / `USER.md` | Memory tab: one segment per file, edited in place, with the byte budget under the field |
+| `skills_list` / `skill_view` / `skill_manage` | Skills tab: the index, the `SKILL.md` opened in a sheet, create, save and install from URL |
+| Tool catalogue | Settings tab and the composer's toolset chip: name, description, count |
+| Model choice and rotation | Settings tab: AxoLLM or BYOK, model pin, and the provider chip under the composer |
+| Sessions and `session_search` | drawer: day groups, title filter, activate, delete |
+| Cron / scheduled turns | Cron tab: name, prompt, interval, pause, run now, last output |
+| Files the agent works on | Workspace tab: the tree, a file preview, and a shell that runs `sh -lc` in the workspace |
+| Environment facts | Settings tab: workspace, home, provider, tools, version |
 
 ### Deliberate gaps in the shell
 
 | Hermes surface | Why it is not here |
 | --- | --- |
 | Rewind / edit a past turn | the store has no truncate path; adding one changes the loop's contract |
-| Skill authoring in the UI | `skill_manage` is absent from the engine; skills are read from disk |
+| Skill search across the hub | skills are read from disk and written through the Skills tab; no remote index |
 | Agents, connectors, billing overlays | those subsystems were not ported (see section 8) |
 | Journey / usage history view | usage is a per-process counter, not a stored series |

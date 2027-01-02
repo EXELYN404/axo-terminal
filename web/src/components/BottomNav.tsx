@@ -1,14 +1,14 @@
 import type { ComponentType } from "react";
 import {
-  BrowserGlyph,
   ChatGlyph,
-  GoalsGlyph,
+  CronGlyph,
+  MemoryGlyph,
   ProjectsGlyph,
   SettingsGlyph,
-  TerminalGlyph,
+  SkillsGlyph,
 } from "../TabIcons";
 
-export type TabId = "chat" | "projects" | "browser" | "goals" | "terminal" | "settings";
+export type TabId = "chat" | "skills" | "memory" | "workspace" | "cron" | "settings";
 
 export const TABS: Array<{
   id: TabId;
@@ -16,10 +16,10 @@ export const TABS: Array<{
   icon: ComponentType<{ size?: number; strokeWidth?: number }>;
 }> = [
   { id: "chat", label: "Chat", icon: ChatGlyph },
-  { id: "projects", label: "Projects", icon: ProjectsGlyph },
-  { id: "browser", label: "Browser", icon: BrowserGlyph },
-  { id: "goals", label: "Goals", icon: GoalsGlyph },
-  { id: "terminal", label: "Terminal", icon: TerminalGlyph },
+  { id: "skills", label: "Skills", icon: SkillsGlyph },
+  { id: "memory", label: "Memory", icon: MemoryGlyph },
+  { id: "workspace", label: "Workspace", icon: ProjectsGlyph },
+  { id: "cron", label: "Cron", icon: CronGlyph },
   { id: "settings", label: "Settings", icon: SettingsGlyph },
 ];
 

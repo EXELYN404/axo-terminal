@@ -20,9 +20,9 @@ import { appendDelta, readSSE } from "../lib/stream";
 import type { Settings } from "../lib/settings";
 
 const SUGGESTIONS = [
-  "Summarize my priorities this week and suggest the next three steps",
-  "Draft a one-page brief from my notes on the new release",
-  "Explain a tricky bug and how you would fix it",
+  "Audit struktur project ini dan perbaiki bug yang ada",
+  "Cari skill baru di Skills Hub dan jalankan di workspace",
+  "Jadwalkan tugas otomatis (cron) dan simpan ringkasan ke MEMORY.md",
 ];
 
 function greeting() {
@@ -35,7 +35,6 @@ function greeting() {
 
 export function ChatPage({
   settings,
-  onSettingsChange,
   mode,
   onModeChange,
   initialSessionId,
@@ -48,7 +47,6 @@ export function ChatPage({
   actionsLabel,
 }: {
   settings: Settings;
-  onSettingsChange?: (patch: Partial<Settings>) => void;
   mode: ModeId;
   onModeChange: (mode: ModeId) => void;
   initialSessionId: string | null;
@@ -529,16 +527,12 @@ export function ChatPage({
         </div>
       ) : null}
       <Composer
-        mode={mode}
-        onModeChange={onModeChange}
         value={input}
         onValueChange={setInput}
         onSend={() => void send()}
         onStop={stop}
         streaming={streaming}
         prefillKey={seedKey}
-        council={settings.council}
-        onCouncilChange={(value) => onSettingsChange?.({ council: value })}
       />
     </section>
   );

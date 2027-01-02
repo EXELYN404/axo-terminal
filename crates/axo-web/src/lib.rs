@@ -4,6 +4,7 @@
 //! `web/dist` and embedded with rust-embed, so `axo serve` stays one static
 //! binary with no Node runtime on the device.
 
+mod hermes;
 mod muse;
 
 use std::sync::atomic::AtomicBool;
@@ -50,6 +51,7 @@ pub fn router(agent: Agent, config: Arc<Config>) -> Router {
         .route("/", get(root))
         .route("/{*path}", get(asset))
         .merge(muse::routes())
+        .merge(hermes::routes())
         .with_state(state)
 }
 
@@ -59,6 +61,7 @@ pub async fn serve(config: Config, bind: String) -> Result<()> {
     std::fs::create_dir_all(&config.workspace)?;
     let config = Arc::new(config);
     let agent = Agent::new(Arc::clone(&config), "main", Platform::Web)?;
+    hermes::start_scheduler(Arc::clone(&config));
     let app = router(agent, config);
     let listener = tokio::net::TcpListener::bind(&bind).await?;
     println!("AXO AGENT web ready on http://{bind}");
