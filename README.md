@@ -129,7 +129,7 @@ through the same core the CLI uses:
 | --- | --- | --- |
 | Home | mascot, wordmark, greeting, four openings, composer | `GET /api/state` |
 | Chat | streamed Markdown, tool cards with arguments and output, stop, queued messages | `POST /api/chat`, `POST /api/stop`, `GET /api/messages` |
-| Drawer | day groups, local search, new chat, rename, export, delete | `GET`/`POST /api/sessions`, `PATCH`/`DELETE /api/sessions/{id}`, `GET /api/sessions/{id}/export` |
+| Drawer | day groups, title filter plus content search, new chat, rename, export, delete | `GET`/`POST /api/sessions`, `PATCH`/`DELETE /api/sessions/{id}`, `GET /api/sessions/{id}/export`, `GET /api/search` |
 | Memori | `MEMORY.md`, `USER.md`, `SOUL.md` edited in place, budget meter | `GET`/`PUT /api/memory`, `GET`/`PUT /api/soul` |
 | Alat | usage, model chips plus "Otomatis", the tool catalogue with the exact JSON Schema, the skill index | `GET /api/tools`, `GET`/`POST /api/models`, `GET /api/skills` |
 | Todo | the session's `todo_list` state | `GET /api/todos` |
