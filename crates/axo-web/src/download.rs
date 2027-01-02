@@ -17,10 +17,12 @@ use axum::Router;
 
 use crate::{authorized, hermes::safe_join, AppState};
 
-/// A project zip is capped so a phone never builds a multi-gigabyte archive in
-/// RAM; the tree is the agent's workspace, not a whole checkout.
+/// Both archives are built in memory, so they are capped: a phone with 2 GB
+/// cannot afford a checkout-sized buffer, and a silently truncated zip is worse
+/// than a refusal. Oversized requests get 413 with a hint instead.
 const MAX_ENTRIES: usize = 4000;
-const MAX_BYTES: u64 = 96 * 1024 * 1024;
+const MAX_BYTES: u64 = 48 * 1024 * 1024;
+const MAX_FILE_BYTES: u64 = 96 * 1024 * 1024;
 const SKIP_DIRS: [&str; 6] = [".git", "node_modules", "target", "dist", "build", ".next"];
 
 pub fn routes() -> Router<AppState> {
@@ -81,6 +83,11 @@ async fn download_file(
     if !path.is_file() {
         return (StatusCode::BAD_REQUEST, "not a file").into_response();
     }
+    match tokio::fs::metadata(&path).await {
+        Ok(meta) if meta.len() > MAX_FILE_BYTES => return too_large("file"),
+        Ok(_) => {}
+        Err(_) => return StatusCode::NOT_FOUND.into_response(),
+    }
     let Ok(bytes) = tokio::fs::read(&path).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
@@ -92,13 +99,13 @@ async fn download_file(
     response
 }
 
-fn walk(dir: &Path, root: &Path, out: &mut Vec<(PathBuf, String)>, bytes: &mut u64) {
-    let Ok(listing) = std::fs::read_dir(dir) else { return };
+fn walk(dir: &Path, root: &Path, out: &mut Vec<(PathBuf, String)>, bytes: &mut u64) -> bool {
+    let Ok(listing) = std::fs::read_dir(dir) else { return true };
     let mut children: Vec<PathBuf> = listing.flatten().map(|entry| entry.path()).collect();
     children.sort();
     for path in children {
         if out.len() >= MAX_ENTRIES || *bytes >= MAX_BYTES {
-            return;
+            return false;
         }
         let name = path.file_name().map(|value| value.to_string_lossy().to_string()).unwrap_or_default();
         if name.starts_with('.') || SKIP_DIRS.contains(&name.as_str()) {
@@ -110,7 +117,9 @@ fn walk(dir: &Path, root: &Path, out: &mut Vec<(PathBuf, String)>, bytes: &mut u
             continue;
         }
         if meta.is_dir() {
-            walk(&path, root, out, bytes);
+            if !walk(&path, root, out, bytes) {
+                return false;
+            }
             continue;
         }
         if !meta.is_file() {
@@ -124,6 +133,19 @@ fn walk(dir: &Path, root: &Path, out: &mut Vec<(PathBuf, String)>, bytes: &mut u
             .replace('\\', "/");
         out.push((path, relative));
     }
+    true
+}
+
+/// Still an attachment: the shell triggers these routes with an anchor, and a
+/// plain-text reply would replace the app with an error page instead.
+fn too_large(what: &str) -> Response {
+    let body = format!("AXO AGENT: {what} too large for one download; pick a smaller folder");
+    let mut response = (StatusCode::PAYLOAD_TOO_LARGE, body).into_response();
+    response.headers_mut().insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_static("attachment; filename=\"axo-download-error.txt\""),
+    );
+    response
 }
 
 async fn download_project(
@@ -148,8 +170,10 @@ async fn download_project(
     };
 
     let built = tokio::task::spawn_blocking(move || build_zip(&root)).await;
-    let Ok(Ok(bytes)) = built else {
-        return (StatusCode::INTERNAL_SERVER_ERROR, "could not build the archive").into_response();
+    let bytes = match built {
+        Ok(Ok(Some(bytes))) => bytes,
+        Ok(Ok(None)) => return too_large("project"),
+        _ => return (StatusCode::INTERNAL_SERVER_ERROR, "could not build the archive").into_response(),
     };
 
     let mut response = Response::new(Body::from(bytes));
@@ -162,10 +186,14 @@ async fn download_project(
     response
 }
 
-fn build_zip(root: &Path) -> std::io::Result<Vec<u8>> {
+/// `None` means the tree is over the cap; the caller answers 413 rather than
+/// hand back half a project.
+fn build_zip(root: &Path) -> std::io::Result<Option<Vec<u8>>> {
     let mut files = Vec::new();
     let mut bytes = 0;
-    walk(root, root, &mut files, &mut bytes);
+    if !walk(root, root, &mut files, &mut bytes) {
+        return Ok(None);
+    }
 
     let mut cursor = Cursor::new(Vec::new());
     {
@@ -182,7 +210,7 @@ fn build_zip(root: &Path) -> std::io::Result<Vec<u8>> {
         }
         zip.finish()?;
     }
-    Ok(cursor.into_inner())
+    Ok(Some(cursor.into_inner()))
 }
 
 #[cfg(test)]
@@ -203,7 +231,7 @@ mod tests {
     #[test]
     fn archive_holds_the_project_and_skips_dependencies() {
         let root = scratch("zip");
-        let bytes = build_zip(&root).unwrap();
+        let bytes = build_zip(&root).unwrap().expect("small tree is under the cap");
         let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
         let names: Vec<String> = (0..archive.len())
             .map(|index| archive.by_index(index).unwrap().name().unwrap().to_string())
@@ -216,6 +244,16 @@ mod tests {
         use std::io::Read;
         archive.by_name("index.html").unwrap().read_to_string(&mut body).unwrap();
         assert_eq!(body, "<h1>hi</h1>");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_oversized_tree_is_refused_rather_than_truncated() {
+        let root = scratch("big");
+        std::fs::write(root.join("big.bin"), vec![0u8; 4096]).unwrap();
+        let mut files = Vec::new();
+        let mut bytes = MAX_BYTES;
+        assert!(!walk(&root, &root, &mut files, &mut bytes));
         let _ = std::fs::remove_dir_all(&root);
     }
 
