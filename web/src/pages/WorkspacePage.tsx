@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { CodeBlock } from "../components/CodeBlock";
 import { api, type WorkspaceEntry } from "../lib/api";
 
 function formatSize(bytes: number) {
@@ -162,7 +163,7 @@ export function WorkspacePage() {
           {openFile.binary ? (
             <p className="hx-hint">Berkas biner — tidak ditampilkan di sini.</p>
           ) : (
-            <pre className="hx-pre">{openFile.content}</pre>
+            <CodeBlock code={openFile.content} language={openFile.path} showLineNumbers />
           )}
         </div>
       ) : null}

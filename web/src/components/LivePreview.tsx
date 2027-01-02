@@ -3,7 +3,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { PreviewFile } from "../lib/api";
 import { api } from "../lib/api";
 import { engineUrl } from "../lib/engine";
-import { CodeBlock, Markdown } from "./Markdown";
+import { Markdown } from "./Markdown";
+import { CodeBlock } from "./CodeBlock";
+import { DownloadMenu } from "./DownloadMenu";
 import { Select } from "./Select";
 
 /** The engine token travels in the shell URL on Android; reuse it for the iframe. */
@@ -22,11 +24,7 @@ function previewUrl(path: string, nonce: number): string {
 }
 
 function languageOf(path: string): string {
-  const ext = path.split(".").pop()?.toLowerCase() ?? "";
-  if (ext === "htm" || ext === "html") return "markup";
-  if (ext === "svg") return "markup";
-  if (ext === "md") return "markdown";
-  return "text";
+  return path.split(".").pop()?.toLowerCase() ?? "text";
 }
 
 /**
@@ -136,6 +134,7 @@ export function LivePreview({
           >
             <RefreshCw size={15} strokeWidth={1.9} className={busy ? "axo-spin" : undefined} />
           </button>
+          <DownloadMenu path={current?.path ?? null} />
           {current ? (
             <a
               className="live-preview-btn"
@@ -207,7 +206,7 @@ export function LivePreview({
                     <span>{copied ? "Tersalin" : "Copy"}</span>
                   </button>
                 </div>
-                <CodeBlock language={languageOf(current.path)} code={source.content} />
+                <CodeBlock language={languageOf(current.path)} code={source.content} showLineNumbers />
               </>
             ) : busy ? (
               <p className="live-preview-empty">Loading source…</p>

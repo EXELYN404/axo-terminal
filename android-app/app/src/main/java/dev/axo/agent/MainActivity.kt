@@ -28,7 +28,9 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.Toast
 import java.net.HttpURLConnection
+import java.net.URLDecoder
 import java.net.URL
 import java.util.concurrent.Executors
 
@@ -252,18 +254,54 @@ class MainActivity : android.app.Activity() {
     }
 
     private fun enqueueDownload(url: String, contentDisposition: String?, mimeType: String?) {
-        val name = contentDisposition
-            ?.substringAfter("filename=", "")
-            ?.trim('"', ' ')
-            ?.takeIf { it.isNotEmpty() }
-            ?: url.substringAfterLast('/', "axo-download")
+        val name = downloadName(url, contentDisposition)
+        CookieManager.getInstance().flush()
+        val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         val request = DownloadManager.Request(Uri.parse(url))
             .setMimeType(mimeType)
             .setTitle(name)
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
+            .setAllowedOverMetered(true)
+            .setAllowedOverRoaming(false)
         CookieManager.getInstance().getCookie(url)?.let { request.addRequestHeader("Cookie", it) }
-        (getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
+        try {
+            request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
+            manager.enqueue(request)
+            toast("Mengunduh $name")
+        } catch (error: Exception) {
+            // Public storage can refuse the destination (locked-down Chromebook,
+            // a file with the same name, no all-files access). The app's own
+            // Downloads folder always works.
+            request.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, name)
+            try {
+                manager.enqueue(request)
+                toast("Mengunduh $name")
+            } catch (retry: Exception) {
+                toast("Unduhan gagal: ${retry.message ?: "tidak diketahui"}")
+            }
+        }
+    }
+
+    /**
+     * The server answers with `attachment; filename="x.zip"; filename*=UTF-8''x.zip`.
+     * The extended form wins because it carries non-ASCII names intact; the plain
+     * form is only read up to its closing quote, never into the next parameter.
+     */
+    private fun downloadName(url: String, contentDisposition: String?): String {
+        val header = contentDisposition.orEmpty()
+        val extended = Regex("filename\\*\\s*=\\s*UTF-8''([^;]+)", RegexOption.IGNORE_CASE)
+            .find(header)?.groupValues?.get(1)
+            ?.let { runCatching { URLDecoder.decode(it.trim(), "UTF-8") }.getOrNull() }
+        val plain = Regex("filename\\s*=\\s*\"?([^\";]+)", RegexOption.IGNORE_CASE)
+            .find(header)?.groupValues?.get(1)?.trim()
+        val fromUrl = url.substringBefore('?').substringAfterLast('/', "")
+        val raw = extended ?: plain ?: fromUrl.ifEmpty { "axo-download" }
+        val clean = raw.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trim()
+        return clean.ifEmpty { "axo-download" }
+    }
+
+    private fun toast(message: String) {
+        main.post { Toast.makeText(this, message, Toast.LENGTH_SHORT).show() }
     }
 
     override fun onBackPressed() {

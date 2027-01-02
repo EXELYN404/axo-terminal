@@ -2,13 +2,8 @@ import { MarkdownTextPrimitive, type CodeHeaderProps, type SyntaxHighlighterProp
 import "katex/dist/katex.min.css";
 import { Check, Copy, Play, Square } from "lucide-react";
 import { runInBrowser } from "../lib/runner";
-import {
-  useEffect,
-  useMemo,
-  useState,
-  type ComponentPropsWithoutRef,
-  type ComponentType,
-} from "react";
+import { CodeBlock } from "./CodeBlock";
+import { useMemo, useState, type ComponentPropsWithoutRef } from "react";
 import ReactMarkdown from "react-markdown";
 import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
@@ -19,47 +14,6 @@ const REHYPE_PLUGINS: Parameters<typeof MarkdownTextPrimitive>[0]["rehypePlugins
   [rehypeKatex, { throwOnError: false, strict: "ignore" }],
 ];
 
-const LANGUAGE_MAP: Record<string, string> = {
-  ts: "typescript",
-  tsx: "tsx",
-  js: "javascript",
-  jsx: "jsx",
-  sh: "bash",
-  shell: "bash",
-  zsh: "bash",
-  md: "markdown",
-  yml: "yaml",
-  py: "python",
-  rb: "ruby",
-  rs: "rust",
-  cs: "csharp",
-  cpp: "cpp",
-  h: "c",
-  html: "markup",
-  xml: "markup",
-  svg: "markup",
-  vue: "markup",
-  json: "json",
-  css: "css",
-  scss: "scss",
-  sql: "sql",
-  go: "go",
-  java: "java",
-  kt: "kotlin",
-  swift: "swift",
-  php: "php",
-  toml: "toml",
-  diff: "diff",
-  text: "text",
-  txt: "text",
-  plaintext: "text",
-};
-
-function highlighterLanguage(language: string): string {
-  const key = language.trim().toLowerCase().split(/\s+/)[0] ?? "text";
-  return LANGUAGE_MAP[key] ?? "text";
-}
-
 function languageLabel(language: string): string {
   const value = language.trim();
   if (!value) return "text";
@@ -68,21 +22,6 @@ function languageLabel(language: string): string {
     return path ? `axo-file · ${path}` : "axo-file";
   }
   return value.split(/\s+/)[0];
-}
-
-function useTheme(): "dark" | "light" {
-  const [theme, setTheme] = useState<"dark" | "light">(() =>
-    document.documentElement.dataset.theme === "light" ? "light" : "dark",
-  );
-  useEffect(() => {
-    const root = document.documentElement;
-    const observer = new MutationObserver(() =>
-      setTheme(root.dataset.theme === "light" ? "light" : "dark"),
-    );
-    observer.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
-    return () => observer.disconnect();
-  }, []);
-  return theme;
 }
 
 async function copyText(text: string) {
@@ -186,89 +125,6 @@ function AxoCodeHeader({ language, code }: CodeHeaderProps) {
   );
 }
 
-type HighlightParts = {
-  Highlight: ComponentType<Record<string, unknown>>;
-  oneDark: Record<string, unknown>;
-  oneLight: Record<string, unknown>;
-};
-
-function AxoSyntaxHighlighter({ language, code }: Pick<SyntaxHighlighterProps, "language" | "code">) {
-  const theme = useTheme();
-  const lang = highlighterLanguage(language);
-  const [parts, setParts] = useState<HighlightParts | null>(null);
-
-  // The Prism highlighter and its themes are large; load them only when a
-  // code block is actually on screen.
-  useEffect(() => {
-    let cancelled = false;
-    void Promise.all([
-      import("react-syntax-highlighter"),
-      import("react-syntax-highlighter/dist/esm/styles/prism"),
-    ]).then(([highlighter, styles]) => {
-      if (cancelled) return;
-      setParts({
-        Highlight: highlighter.Prism as unknown as ComponentType<Record<string, unknown>>,
-        oneDark: styles.oneDark as unknown as Record<string, unknown>,
-        oneLight: styles.oneLight as unknown as Record<string, unknown>,
-      });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  if (!parts) {
-    return (
-      <div className="axo-code-body">
-        <pre>{code.replace(/\n$/, "")}</pre>
-      </div>
-    );
-  }
-
-  const Highlight = parts.Highlight;
-  return (
-    <div className="axo-code-body">
-      <Highlight
-        language={lang}
-        style={theme === "dark" ? parts.oneDark : parts.oneLight}
-        PreTag="div"
-        showLineNumbers
-        wrapLongLines={false}
-        lineNumberStyle={{
-          minWidth: "2.1em",
-          paddingRight: "0.9em",
-          opacity: 0.38,
-          userSelect: "none",
-        }}
-        customStyle={{
-          margin: 0,
-          background: "transparent",
-          padding: "10px 12px 12px",
-          fontSize: "13px",
-          lineHeight: "1.6",
-          // Long lines scroll sideways inside the block instead of pushing the
-          // whole message column wide on a phone.
-          overflowX: "auto",
-        }}
-        codeTagProps={{
-          style: {
-            fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-            fontSize: "13px",
-            background: "transparent",
-          },
-        }}
-      >
-        {code.replace(/\n$/, "")}
-      </Highlight>
-    </div>
-  );
-}
-
-/** Highlighted source outside the chat runtime (Live Preview's Code tab). */
-export function CodeBlock({ language, code }: { language: string; code: string }) {
-  return <AxoSyntaxHighlighter language={language} code={code} />;
-}
-
 function AxoInlineCode({
   node: _node,
   className,
@@ -306,6 +162,10 @@ function AxoLink({
   );
 }
 
+function AxoChatCode({ language, code }: Pick<SyntaxHighlighterProps, "language" | "code">) {
+  return <CodeBlock code={code} language={language ?? "text"} showLineNumbers />;
+}
+
 /** Static markdown for project file previews (outside the chat runtime). */
 export function Markdown({ children }: { children: string }) {
   const components = useMemo(
@@ -330,17 +190,15 @@ export function Markdown({ children }: { children: string }) {
 }
 
 export function AssistantMarkdown() {
-  const theme = useTheme();
   const components = useMemo(
     () => ({
       table: AxoTable,
       a: AxoLink,
       code: AxoInlineCode,
       CodeHeader: AxoCodeHeader,
-      SyntaxHighlighter: AxoSyntaxHighlighter,
+      SyntaxHighlighter: AxoChatCode,
     }),
-    // SyntaxHighlighter reads the active theme, so rebuild components on switch.
-    [theme],
+    [],
   );
 
   return (

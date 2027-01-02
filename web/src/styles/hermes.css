@@ -283,46 +283,42 @@
 }
 
 /* Composer chips: provider/model and toolsets, where the mode chips were. */
+/* Tonal, not outlined: a hairline ring around the chip read as a hard blue box
+   on a phone, so the chip is a filled pill that only deepens on press. */
 .composer-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  flex: 0 0 auto;
-  height: 28px;
-  padding: 0 9px;
+  gap: 5px;
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 30px;
+  padding: 0 11px;
+  border: 0;
   border-radius: 999px;
-  border: 1px solid var(--line);
-  background: var(--surface-2);
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
   color: var(--ink-soft);
   font: inherit;
-  font-size: 11px;
-  font-weight: 700;
+  font-size: 11.5px;
+  font-weight: 650;
   letter-spacing: 0.01em;
   cursor: pointer;
+  transition: background 120ms ease-out, color 120ms ease-out;
 }
 
-.composer-chip:hover {
-  border-color: var(--accent);
-  color: var(--accent);
+.composer-chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.hx-composer-panel {
-  position: absolute;
-  left: 16px;
-  right: 16px;
-  bottom: calc(100% - 2px);
-  z-index: 30;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  max-height: 52vh;
-  overflow: auto;
-  padding: 14px;
-  border-radius: 18px;
-  border: 1px solid var(--glass-border);
-  background: var(--popover-bg);
-  box-shadow: var(--popover-shadow);
-  backdrop-filter: blur(18px);
+.composer-chip:hover,
+.composer-chip[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--ink) 12%, transparent);
+  color: var(--ink);
+}
+
+.composer-chip:active {
+  background: color-mix(in srgb, var(--ink) 18%, transparent);
 }
 
 /* Stack the page title above its description: the Hermes pages carry longer
@@ -450,4 +446,187 @@
 
 .prov-error {
   color: var(--danger);
+}
+
+/* ---- Model picker sheet ----
+   Portalled to <body> and stacked above every other surface: the composer dock
+   and the floating header both own stacking contexts, so an inline panel was
+   painted under them and its rows could not be tapped. */
+.axo-model-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0;
+  background: var(--scrim);
+  pointer-events: auto;
+  animation: axo-model-fade 140ms ease-out;
+}
+
+.axo-model-sheet {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(560px, 100%);
+  max-height: min(72vh, 560px);
+  padding: 14px 14px calc(18px + env(safe-area-inset-bottom));
+  border-radius: 22px 22px 0 0;
+  border: 1px solid var(--glass-border);
+  /* Solid, not glass: a translucent sheet let the suggestion cards read
+     through the rows, and a blurred surface is the one thing this WebView
+     cannot afford to repaint while the list scrolls. */
+  background: var(--surface);
+  box-shadow: var(--popover-shadow);
+  pointer-events: auto;
+  animation: axo-model-rise 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (min-width: 720px) {
+  .axo-model-scrim {
+    align-items: center;
+  }
+
+  .axo-model-sheet {
+    border-radius: 22px;
+    padding-bottom: 18px;
+  }
+}
+
+.axo-model-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.axo-model-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.axo-model-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  margin: -8px -8px -8px 0;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.axo-model-close:active {
+  background: color-mix(in srgb, var(--ink) 16%, transparent);
+}
+
+.axo-model-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.axo-model-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 20px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 52px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.axo-model-row:active {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.axo-model-row.on {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.axo-model-row:disabled {
+  opacity: 0.6;
+}
+
+.axo-model-name {
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.axo-model-meta {
+  color: var(--muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.axo-model-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+}
+
+.axo-model-empty,
+.axo-model-error {
+  margin: 4px 2px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.axo-model-error {
+  color: var(--danger);
+}
+
+@keyframes axo-model-rise {
+  from {
+    transform: translateY(14px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes axo-model-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .axo-model-sheet,
+  .axo-model-scrim {
+    animation: none;
+  }
 }

@@ -1,13 +1,7 @@
 import { ArrowUp, Cpu, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, type EngineInfo } from "../lib/api";
-
-/** The active model first, then the catalogue, without duplicates. */
-function uniqueModels(engine: EngineInfo | null) {
-  const list = engine?.models ?? [];
-  if (!engine?.model || list.some((entry) => entry.model === engine.model)) return list;
-  return [{ model: engine.model, label: "aktif" }, ...list];
-}
+import { ModelSheet, activeModelLabel } from "./ModelSheet";
 
 /**
  * The field and the two controls a turn needs: the model that answers and the
@@ -30,7 +24,7 @@ export function Composer({
 }) {
   const field = useRef<HTMLTextAreaElement>(null);
   const [engine, setEngine] = useState<EngineInfo | null>(null);
-  const [panel, setPanel] = useState<"model" | null>(null);
+  const [panel, setPanel] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -56,44 +50,8 @@ export function Composer({
     if (prefillKey !== undefined) field.current?.focus();
   }, [prefillKey]);
 
-  async function pickModel(model: string) {
-    setPanel(null);
-    try {
-      await api.applyEngine({ model });
-      setEngine(await api.engine());
-    } catch {
-      /* the next turn reports the engine's own error */
-    }
-  }
-
   return (
     <div className="chat-input-dock">
-      {panel ? (
-        <div className="hx-composer-panel" role="dialog" aria-label="Model">
-          <div className="hx-actions" style={{ justifyContent: "space-between" }}>
-            <strong>Model</strong>
-            <button className="hx-btn" onClick={() => setPanel(null)}>
-              Tutup
-            </button>
-          </div>
-          <div className="hx-list">
-            {uniqueModels(engine).map((entry) => (
-              <button
-                key={entry.model}
-                type="button"
-                className={`hx-row${engine?.pinned === entry.model ? " active" : ""}`}
-                onClick={() => void pickModel(entry.model)}
-              >
-                <span className="hx-row-main">
-                  <span className="hx-row-title">{entry.model}</span>
-                  <span className="hx-row-meta">{entry.label}</span>
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
-      ) : null}
-
       <form
         className="chat-composer"
         onSubmit={(event) => {
@@ -122,12 +80,14 @@ export function Composer({
           <button
             type="button"
             className="composer-chip"
-            aria-label="Provider and model"
-            title={engine ? `${engine.label} · ${engine.model}` : "Provider"}
-            onClick={() => setPanel(panel === "model" ? null : "model")}
+            aria-label="Pilih model"
+            aria-haspopup="dialog"
+            aria-expanded={panel}
+            title={engine ? `${engine.label} · ${engine.model}` : "Model"}
+            onClick={() => setPanel(true)}
           >
             <Cpu size={14} strokeWidth={1.9} />
-            <span>{engine ? engine.label : "…"}</span>
+            <span>{activeModelLabel(engine)}</span>
           </button>
           <span className="composer-spacer" />
           <span className="composer-hint" aria-hidden="true">
@@ -154,6 +114,12 @@ export function Composer({
           )}
         </div>
       </form>
+      <ModelSheet
+        open={panel}
+        engine={engine}
+        onClose={() => setPanel(false)}
+        onPicked={setEngine}
+      />
     </div>
   );
 }

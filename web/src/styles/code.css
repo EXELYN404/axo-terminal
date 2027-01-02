@@ -1,0 +1,194 @@
+/* One code surface for the whole app. The tokens are the highlight.js class
+   names, mapped onto the two app themes so a snippet never fights the paper it
+   sits on. */
+
+.axo-code-body {
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--code-bg);
+  box-shadow: inset 0 0 0 0.5px var(--code-head-line);
+}
+
+.axo-code {
+  display: flex;
+  align-items: flex-start;
+  gap: 0;
+  margin: 0;
+  padding: 10px 0 12px;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  background: transparent;
+  color: var(--ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  line-height: 1.65;
+  tab-size: 2;
+}
+
+.axo-code.wrap {
+  overflow-x: hidden;
+}
+
+.axo-code-gutter {
+  flex: 0 0 auto;
+  padding: 0 10px 0 12px;
+  color: var(--muted);
+  opacity: 0.55;
+  text-align: right;
+  white-space: pre;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.axo-code-src {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 12px;
+  white-space: pre;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.axo-code.wrap .axo-code-src {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* ---- highlight.js tokens ---- */
+.hljs-comment,
+.hljs-quote {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-literal,
+.hljs-doctag,
+.hljs-formula {
+  color: #c678dd;
+}
+
+.hljs-string,
+.hljs-regexp,
+.hljs-addition,
+.hljs-attribute,
+.hljs-meta .hljs-string {
+  color: #50a14f;
+}
+
+.hljs-number,
+.hljs-variable,
+.hljs-template-variable,
+.hljs-type,
+.hljs-selector-class,
+.hljs-selector-attr,
+.hljs-selector-pseudo {
+  color: #d19a66;
+}
+
+.hljs-title,
+.hljs-section,
+.hljs-title.class_,
+.hljs-title.function_ {
+  color: #4078f2;
+}
+
+.hljs-attr,
+.hljs-property,
+.hljs-params,
+.hljs-selector-id {
+  color: #986801;
+}
+
+.hljs-tag,
+.hljs-name,
+.hljs-deletion,
+.hljs-subst {
+  color: #e45649;
+}
+
+.hljs-built_in,
+.hljs-symbol,
+.hljs-bullet,
+.hljs-link,
+.hljs-meta,
+.hljs-selector-pseudo {
+  color: #0184bc;
+}
+
+.hljs-emphasis {
+  font-style: italic;
+}
+
+.hljs-strong {
+  font-weight: 700;
+}
+
+:root[data-theme="dark"] .hljs-keyword,
+:root[data-theme="dark"] .hljs-selector-tag,
+:root[data-theme="dark"] .hljs-literal,
+:root[data-theme="dark"] .hljs-doctag,
+:root[data-theme="dark"] .hljs-formula {
+  color: #c678dd;
+}
+
+:root[data-theme="dark"] .hljs-string,
+:root[data-theme="dark"] .hljs-regexp,
+:root[data-theme="dark"] .hljs-addition,
+:root[data-theme="dark"] .hljs-attribute {
+  color: #98c379;
+}
+
+:root[data-theme="dark"] .hljs-number,
+:root[data-theme="dark"] .hljs-variable,
+:root[data-theme="dark"] .hljs-template-variable,
+:root[data-theme="dark"] .hljs-type,
+:root[data-theme="dark"] .hljs-selector-class,
+:root[data-theme="dark"] .hljs-selector-attr {
+  color: #d19a66;
+}
+
+:root[data-theme="dark"] .hljs-title,
+:root[data-theme="dark"] .hljs-section,
+:root[data-theme="dark"] .hljs-title.class_,
+:root[data-theme="dark"] .hljs-title.function_ {
+  color: #61afef;
+}
+
+:root[data-theme="dark"] .hljs-attr,
+:root[data-theme="dark"] .hljs-property,
+:root[data-theme="dark"] .hljs-params,
+:root[data-theme="dark"] .hljs-selector-id {
+  color: #e5c07b;
+}
+
+:root[data-theme="dark"] .hljs-tag,
+:root[data-theme="dark"] .hljs-name,
+:root[data-theme="dark"] .hljs-deletion,
+:root[data-theme="dark"] .hljs-subst {
+  color: #e06c75;
+}
+
+:root[data-theme="dark"] .hljs-built_in,
+:root[data-theme="dark"] .hljs-symbol,
+:root[data-theme="dark"] .hljs-bullet,
+:root[data-theme="dark"] .hljs-link,
+:root[data-theme="dark"] .hljs-meta {
+  color: #56b6c2;
+}
+
+/* Diff lines keep their own sign colour; the code inside is tokenised. */
+.axo-diff-text {
+  display: inline;
+}
+
+.axo-diff-text .hljs-comment,
+.axo-diff-text .hljs-quote {
+  font-style: normal;
+}

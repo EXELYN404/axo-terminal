@@ -1,7 +1,8 @@
 import { Check, ExternalLink, Loader2, Plug } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactElement } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { api } from "../lib/api";
+import { BrandMark } from "./BrandMark";
 import { Select } from "./Select";
 
 export type ProviderChoice = { base_url: string; api_key: string; model: string };
@@ -16,33 +17,24 @@ type Preset = {
   note: string;
   /** OpenRouter's one-click login replaces the paste-a-key step. */
   oauth?: boolean;
-  logo: ReactElement;
+  /** Key into BRAND_ICONS: the official mark for this provider. */
+  icon: string;
 };
-
-const svg = (children: ReactElement | ReactElement[]) => (
-  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-    {children}
-  </svg>
-);
 
 const PRESETS: Preset[] = [
   {
     id: "nvidia",
+    icon: "nvidia",
     name: "NVIDIA NIM",
     baseUrl: "https://integrate.api.nvidia.com/v1",
     keyHint: "nvapi-…",
     keyUrl: "https://build.nvidia.com",
     modelHint: "meta/llama-3.3-70b-instruct",
     note: "Katalog NIM: Nemotron, Llama, DeepSeek, Qwen — ada kuota gratis.",
-    logo: svg(
-      <path
-        d="M12 5.2c5.3 0 9.4 3 10.8 6.8-1.4 3.8-5.5 6.8-10.8 6.8S2.6 15.8 1.2 12C2.6 8.2 6.7 5.2 12 5.2zm0 2.7a4.1 4.1 0 1 0 0 8.2 4.1 4.1 0 0 0 0-8.2z"
-        fill="#76B900"
-      />,
-    ),
   },
   {
     id: "openrouter",
+    icon: "openrouter",
     name: "OpenRouter",
     baseUrl: "https://openrouter.ai/api/v1",
     keyHint: "sk-or-v1-…",
@@ -50,165 +42,85 @@ const PRESETS: Preset[] = [
     modelHint: "openai/gpt-4o-mini",
     note: "Satu kunci untuk ratusan model, termasuk jalur :free.",
     oauth: true,
-    logo: svg(
-      <>
-        <path
-          d="M3 12h4.6l3-5.4 3.4 10.8 2.6-5.4H21"
-          fill="none"
-          stroke="#8B8B8B"
-          strokeWidth="2.1"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        <circle cx="3" cy="12" r="1.7" fill="#8B8B8B" />
-        <circle cx="21" cy="12" r="1.7" fill="#8B8B8B" />
-      </>,
-    ),
   },
   {
     id: "groq",
+    icon: "groq",
     name: "Groq",
     baseUrl: "https://api.groq.com/openai/v1",
     keyHint: "gsk_…",
     keyUrl: "https://console.groq.com/keys",
     modelHint: "llama-3.3-70b-versatile",
     note: "Llama dan GPT-OSS dengan latensi sangat rendah.",
-    logo: svg(
-      <path
-        d="M12 3.4a8.6 8.6 0 1 0 8.4 10.3h-8.4v-2.6h11.2c.2.7.2 1.4.2 2.1 0 6.2-5.1 10.8-11.4 10.8A11 11 0 0 1 1 13 11 11 0 0 1 12 2c2.9 0 5.6 1.1 7.6 3l-2.5 2.5A7.6 7.6 0 0 0 12 5.4z"
-        fill="#F55036"
-      />,
-    ),
   },
   {
     id: "gemini",
+    icon: "gemini",
     name: "Google Gemini",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
     keyHint: "AIza…",
     keyUrl: "https://aistudio.google.com/apikey",
     modelHint: "gemini-2.0-flash",
     note: "Endpoint OpenAI-compatible resmi dari AI Studio.",
-    logo: svg(
-      <>
-        <defs>
-          <linearGradient id="axo-gemini" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#4285F4" />
-            <stop offset="50%" stopColor="#9B72CB" />
-            <stop offset="100%" stopColor="#D96570" />
-          </linearGradient>
-        </defs>
-        <path
-          d="M12 1.6c.9 4.6 3.2 7.9 6.7 9.4-3.5 1.5-5.8 4.8-6.7 9.4-.9-4.6-3.2-7.9-6.7-9.4C8.8 9.5 11.1 6.2 12 1.6z"
-          fill="url(#axo-gemini)"
-        />
-      </>,
-    ),
   },
   {
     id: "anthropic",
+    icon: "anthropic",
     name: "Anthropic",
     baseUrl: "https://api.anthropic.com/v1",
     keyHint: "sk-ant-…",
     keyUrl: "https://console.anthropic.com/settings/keys",
     modelHint: "claude-sonnet-4-5",
     note: "Claude lewat endpoint OpenAI-compatible resmi Anthropic.",
-    logo: svg(
-      <path d="M6.2 20.4H4L11 3.6h3.4l7 16.8h-2.6l-1.8-4.5H8l-1.8 4.5zm2.6-6.6h6.4L12.6 7z" fill="#D97757" />,
-    ),
   },
   {
     id: "openai",
+    icon: "openai",
     name: "OpenAI",
     baseUrl: "https://api.openai.com/v1",
     keyHint: "sk-…",
     keyUrl: "https://platform.openai.com/api-keys",
     modelHint: "gpt-4o-mini",
     note: "Model GPT resmi, berbayar.",
-    logo: svg(
-      <>
-        <path
-          d="M12 2.8c1.6 0 3 .8 3.8 2.1 1.6 0 3.1.8 3.9 2.2.8 1.4.8 3.1.1 4.5.7 1.4.7 3.1-.1 4.5-.8 1.4-2.3 2.2-3.9 2.2-.8 1.3-2.2 2.1-3.8 2.1s-3-.8-3.8-2.1c-1.6 0-3.1-.8-3.9-2.2-.8-1.4-.8-3.1-.1-4.5-.7-1.4-.7-3.1.1-4.5.8-1.4 2.3-2.2 3.9-2.2.8-1.3 2.2-2.1 3.8-2.1z"
-          fill="none"
-          stroke="#10A37F"
-          strokeWidth="1.5"
-          strokeLinejoin="round"
-        />
-        <path
-          d="M12 6.4 16.6 9v5.4L12 17l-4.6-2.6V9z"
-          fill="none"
-          stroke="#10A37F"
-          strokeWidth="1.4"
-          strokeLinejoin="round"
-        />
-      </>,
-    ),
   },
   {
     id: "deepseek",
+    icon: "deepseek",
     name: "DeepSeek",
     baseUrl: "https://api.deepseek.com/v1",
     keyHint: "sk-…",
     keyUrl: "https://platform.deepseek.com/api_keys",
     modelHint: "deepseek-chat",
     note: "Murah, kuat untuk coding dan tool use.",
-    logo: svg(
-      <>
-        <path
-          d="M4.6 8.4c2.6-3.4 6.6-4.6 9.8-3.1 2.2 1 3.4 3 3.1 5-.2 1.3-1 2.4-2.2 3.1l1.9 1.5c.6.5.3 1.4-.5 1.4h-1.9l-2 1.6c-.6.5-1.4.1-1.4-.6v-1.4c-2.6.4-5.2-.6-6.9-2.7-1.1-1.4-1.3-3.2-.5-4.7z"
-          fill="#4D6BFE"
-        />
-        <circle cx="15.2" cy="9.4" r="1.05" fill="#fff" />
-      </>,
-    ),
   },
   {
     id: "mistral",
+    icon: "mistral",
     name: "Mistral",
     baseUrl: "https://api.mistral.ai/v1",
     keyHint: "…",
     keyUrl: "https://console.mistral.ai/api-keys",
     modelHint: "mistral-small-latest",
     note: "Tier gratis untuk model kecil dan Codestral.",
-    logo: svg(
-      <>
-        <rect x="3" y="4" width="18" height="4" fill="#FFD800" />
-        <rect x="3" y="10" width="18" height="4" fill="#FFAF00" />
-        <rect x="3" y="16" width="18" height="4" fill="#FF8205" />
-        <rect x="3" y="4" width="4" height="16" fill="#FA500F" />
-        <rect x="17" y="4" width="4" height="16" fill="#E10500" />
-      </>,
-    ),
   },
   {
     id: "xai",
+    icon: "xai",
     name: "xAI Grok",
     baseUrl: "https://api.x.ai/v1",
     keyHint: "xai-…",
     keyUrl: "https://console.x.ai",
     modelHint: "grok-2-latest",
     note: "Grok dengan konteks panjang.",
-    logo: svg(<path d="M3 4h4.6l5 6.6L17.8 4H21l-6.9 8.9L21 20h-4.6l-5.2-6.9L5.9 20H3l7.1-9.1z" fill="#E5E5E5" />),
   },
   {
     id: "ollama",
+    icon: "ollama",
     name: "Ollama / lokal",
     baseUrl: "http://127.0.0.1:11434/v1",
     keyHint: "kosongkan",
     modelHint: "llama3.2",
     note: "Server di perangkat atau LAN; tanpa kunci.",
-    logo: svg(
-      <>
-        <path
-          d="M8.2 4.6c.7 0 1.2.6 1.2 1.4v1.2c.9-.3 1.7-.4 2.6-.4s1.7.1 2.6.4V6c0-.8.5-1.4 1.2-1.4s1.2.6 1.2 1.4v2.3c1.4 1.3 2.2 3.1 2.2 5.1 0 3.9-3.2 6.6-7.2 6.6S5 17.3 5 13.4c0-2 .8-3.8 2.2-5.1V6c0-.8.5-1.4 1-1.4z"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.7"
-          strokeLinejoin="round"
-        />
-        <circle cx="9.9" cy="12.6" r="1.05" fill="currentColor" />
-        <circle cx="14.1" cy="12.6" r="1.05" fill="currentColor" />
-      </>,
-    ),
   },
 ];
 
@@ -336,7 +248,7 @@ export function ProviderPresets({
               setNote(entry.note);
             }}
           >
-            <span className="prov-logo">{entry.logo}</span>
+            <span className="prov-logo"><BrandMark id={entry.icon} size={22} /></span>
             <span className="prov-name">{entry.name}</span>
             {entry.id === selected ? <Check size={13} strokeWidth={2.6} className="prov-tick" /> : null}
           </button>

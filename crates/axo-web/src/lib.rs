@@ -4,6 +4,7 @@
 //! `web/dist` and embedded with rust-embed, so `axo serve` stays one static
 //! binary with no Node runtime on the device.
 
+mod download;
 mod gateway_api;
 mod hermes;
 mod muse;
@@ -71,6 +72,7 @@ pub fn router(agent: Agent, config: Arc<Config>) -> Router {
         .merge(gateway_api::routes())
         .merge(update::routes())
         .merge(provider::routes())
+        .merge(download::routes())
         .with_state(state)
 }
 

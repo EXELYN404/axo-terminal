@@ -10,6 +10,7 @@ import "./styles/tokens.css";
 import "./styles/auth.css";
 import "./styles/base.css";
 import "./styles/chat.css";
+import "./styles/code.css";
 import "./styles/companion.css";
 import "./styles/drawer.css";
 import "./styles/pages.css";

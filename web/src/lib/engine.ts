@@ -24,3 +24,23 @@ export function engineUrl(path: string): string {
   if (/^(https?:|blob:|data:)/i.test(path)) return path;
   return `${engineBase()}${path.startsWith("/") ? path : `/${path}`}`;
 }
+
+/** The shell token, when the app was opened as `?token=…` (native, or a phone). */
+function shellToken(): string {
+  if (typeof window === "undefined") return "";
+  return new URLSearchParams(window.location.search).get("token") ?? "";
+}
+
+/**
+ * Where the engine serves a download. Both routes answer with
+ * `Content-Disposition: attachment`, so a plain anchor click reaches the
+ * WebView's DownloadListener instead of replacing the app.
+ */
+export function downloadUrl(kind: "file" | "project", path?: string): string {
+  const params = new URLSearchParams();
+  if (path) params.set("path", path);
+  const token = shellToken();
+  if (token) params.set("token", token);
+  const query = params.toString();
+  return engineUrl(`/api/download/${kind}${query ? `?${query}` : ""}`);
+}

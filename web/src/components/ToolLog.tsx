@@ -1,4 +1,5 @@
 import type { ToolCallMessagePartProps } from "@assistant-ui/react";
+import { CodeBlock, highlightSource } from "./CodeBlock";
 import {
   Brain,
   Check,
@@ -124,8 +125,22 @@ function diffLines(text: string, mode: "patch" | "added"): DiffLine[] {
   });
 }
 
-function DiffView({ text, mode }: { text: string; mode: "patch" | "added" }) {
+function DiffView({
+  text,
+  mode,
+  language,
+}: {
+  text: string;
+  mode: "patch" | "added";
+  language: string;
+}) {
   const lines = useMemo(() => diffLines(text, mode), [text, mode]);
+  // Each line is tokenised on its own: a diff has no continuous scope to keep,
+  // and the sign column already carries the add/remove meaning.
+  const marked = useMemo(
+    () => lines.map((line) => (line.text ? highlightSource(line.text, language) : " ")),
+    [lines, language],
+  );
   return (
     <pre className="axo-diff">
       {lines.map((line, index) => (
@@ -133,7 +148,7 @@ function DiffView({ text, mode }: { text: string; mode: "patch" | "added" }) {
           <span className="axo-diff-sign" aria-hidden="true">
             {line.sign === " " ? " " : line.sign}
           </span>
-          {line.text || " "}
+          <span className="axo-diff-text" dangerouslySetInnerHTML={{ __html: marked[index] }} />
         </span>
       ))}
     </pre>
@@ -202,14 +217,18 @@ export function AxoToolPart({ toolName, args, status, isError }: ToolCallMessage
       {open && hasDetail ? (
         <div className="axo-tool-detail">
           {patchText ? (
-            <DiffView text={patchText} mode="patch" />
+            <DiffView text={patchText} mode="patch" language={target ?? "text"} />
           ) : writtenText ? (
-            <DiffView text={writtenText} mode="added" />
+            <DiffView text={writtenText} mode="added" language={target ?? "text"} />
           ) : parsed.args ? (
-            <pre className="axo-tool-raw">{prettyJson(parsed.args)}</pre>
+            <CodeBlock code={prettyJson(parsed.args)} language="json" wrap />
           ) : null}
           {parsed.result || parsed.detail ? (
-            <pre className="axo-tool-result">{parsed.result || parsed.detail}</pre>
+            <CodeBlock
+              code={parsed.result || parsed.detail || ""}
+              language={target ?? "text"}
+              wrap
+            />
           ) : null}
         </div>
       ) : null}
