@@ -7,10 +7,10 @@
  * bridge, so the sheet offers the download link instead.
  */
 
-/** `releases/latest/download/...` always points at the newest published build. */
+/** Android builds roll into one prerelease, so this URL never moves. */
 export const VERSION_URL =
   import.meta.env.VITE_AXO_VERSION_URL ??
-  "https://github.com/EXELYN404/axo-terminal/releases/latest/download/version.json";
+  "https://github.com/EXELYN404/axo-terminal/releases/download/android/version.json";
 
 export type ReleaseInfo = {
   versionName: string;

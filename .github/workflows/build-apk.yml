@@ -128,6 +128,24 @@ jobs:
             echo "AXO_KEY_PASSWORD=${KEY_PASSWORD:-${KEYSTORE_PASSWORD:-axo-agent}}"
           } >> "$GITHUB_ENV"
 
+      - name: Resolve the version
+        run: |
+          set -euo pipefail
+          # The version name follows the newest release tag when one exists; the
+          # version code is the run number, so it only ever grows.
+          git fetch --tags --force --quiet || true
+          tag=$(git tag --list 'v*' --sort=-v:refname | head -n 1)
+          if [ -n "$tag" ]; then
+            name="${tag#v}"
+          else
+            name="0.1.${{ github.run_number }}"
+          fi
+          {
+            echo "AXO_VERSION_NAME=$name"
+            echo "AXO_VERSION_CODE=${{ github.run_number }}"
+          } >> "$GITHUB_ENV"
+          echo "building AXO AGENT $name (code ${{ github.run_number }})"
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -136,8 +154,8 @@ jobs:
       - name: Build release APK
         working-directory: android-app
         env:
-          AXO_VERSION_CODE: ${{ github.run_number }}
-          AXO_VERSION_NAME: 0.1.${{ github.run_number }}
+          AXO_VERSION_CODE: ${{ env.AXO_VERSION_CODE }}
+          AXO_VERSION_NAME: ${{ env.AXO_VERSION_NAME }}
         run: gradle --no-daemon assembleRelease
 
       - name: Collect the artifact
@@ -164,7 +182,7 @@ jobs:
           json.dump({
               "versionName": name,
               "versionCode": code,
-              "apk_url": f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/latest/download/axo-terminal-{name}.apk",
+              "apk_url": f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/android/axo-terminal-{name}.apk",
               "size_bytes": apk.stat().st_size,
               "sha256": digest,
               "changelog": changelog,
@@ -176,26 +194,26 @@ jobs:
             echo
             python3 -c "import json;print(json.load(open('version.json'))['changelog'])"
           } > release-notes.md
-        env:
-          AXO_VERSION_CODE: ${{ github.run_number }}
-          AXO_VERSION_NAME: 0.1.${{ github.run_number }}
 
       - name: Publish the release
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          AXO_VERSION_NAME: 0.1.${{ github.run_number }}
         run: |
           set -euo pipefail
-          tag="v${AXO_VERSION_NAME}"
-          gh release create "$tag" \
+          # Android builds live in one rolling prerelease, so the update URL is
+          # stable and the desktop v* releases keep the "latest" slot.
+          if ! gh release view android > /dev/null 2>&1; then
+            gh release create android \
+              --prerelease \
+              --title "AXO AGENT for Android" \
+              --notes "Rolling release. version.json always points at the newest arm64 build."
+          fi
+          gh release upload android \
             "AXO-AGENT-arm64.apk#axo-terminal-${AXO_VERSION_NAME}.apk" \
             "version.json#version.json" \
-            --title "AXO AGENT ${AXO_VERSION_NAME}" \
-            --notes-file release-notes.md \
-            --latest || gh release upload "$tag" \
-            "AXO-AGENT-arm64.apk#axo-terminal-${AXO_VERSION_NAME}.apk" \
-            "version.json#version.json" --clobber
+            --clobber
+          gh release edit android --notes-file release-notes.md
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
