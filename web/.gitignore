@@ -1,0 +1,26 @@
+node_modules/
+dist/
+.build/
+.data/
+.cache/
+resources/
+references/
+*.log
+.DS_Store
+screenshots/
+axo-rust/target/
+axo-rust/.cache/
+axo-voice-pipecat/.venv/
+axo-voice-pipecat/__pycache__/
+**/__pycache__/
+src-tauri/target/
+src-tauri/gen/schemas/
+workspace/
+
+.openhands/
+src-tauri/plugins/*/android/.tauri/
+src-tauri/plugins/*/android/build/
+
+# Cloudflare Worker
+cloudflare-worker/.wrangler/
+cloudflare-worker/dist/

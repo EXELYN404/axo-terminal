@@ -92,64 +92,49 @@ schemas verbatim; `crates/axo-core/src/tools.rs` holds the executors.
 
 ## The web shell
 
-`axo serve` embeds Axo's own phone shell: the stylesheets in `assets/web/muse/`
-are Axo's, copied verbatim (`tokens`, `axo-shell`, `axo-home`, `axo-chat`,
-`axo-pages`, `axo-skin`, `companion-avatar`), and the markup uses Axo's class
-names, so the shell looks and moves like Axo because it is Axo's CSS.
+`axo serve` serves Axo's own frontend, unchanged. `web/` is the upstream
+Axo Muse app (React + Vite + TypeScript, `package.json` name `axo`), copied
+verbatim; the only edits are display strings that carry the product name
+(`AXO AGENT`) and the mode hints in `web/src/lib/modes.ts`. The layout,
+components, stylesheets, mascot, gestures and page structure are upstream's,
+so the shell looks and moves like Axo because it is Axo's code.
 
 ```
-┌───────────────────────────┐
-│ ☰      • siap      ⌗   ◐  │  topbar
-│                           │
-│          (mascot)         │  home: the companion, the wordmark,
-│         AXO AGENT         │  one greeting line
-│    Selamat malam          │
-│  ┌─────────────────────┐  │
-│  │ prompt card      ▸  │  │  openings, glass, 18px
-│  ╰─────────────────────╯  │
-│  ╭─────────────────────╮  │
-│  │ Chat  field     (↑) │  │  composer: mode chip, field, accent key
-│  ╰─────────────────────╯  │
-│    ╭───────────────────╮  │
-│    │ ◉  ◫  ⚒  ☑  ⚙   │  │  floating glass tab bar
-│    ╰───────────────────╯  │
-└───────────────────────────┘
+web/src/            upstream UI: pages, components, lib, shared types
+web/public/         mascot art, icons, manifest
+web/dist/           `npm run build` output, embedded by rust-embed
+crates/axo-web/src/lib.rs    static serving + auth (cookie `axo_token`)
+crates/axo-web/src/muse.rs   the Muse API contract, answered by axo-core
 ```
 
-The column is the app at every width: a 520px paper column on a desktop, the
-full screen on a phone. `assets/web/agent.css` is the only local layer and it
-holds what Axo gets from Tailwind — the resets, the frame, the thread, the
-drawer scrim, the toast — plus one restatement of Axo's `max-width: 767px`
-layout rules, which a 520px column would otherwise never match.
+Muse speaks its own API; `muse.rs` translates that contract onto the engine
+instead of changing the engine:
 
-Every capability of the engine has a surface, and each surface reads and writes
-through the same core the CLI uses:
-
-| Surface | What it does | Endpoint |
+| Muse surface | Endpoint | Engine |
 | --- | --- | --- |
-| Home | mascot, wordmark, greeting, four openings, composer | `GET /api/state` |
-| Chat | streamed Markdown, tool cards with arguments and output, stop, queued messages | `POST /api/chat`, `POST /api/stop`, `GET /api/messages` |
-| Drawer | day groups, title filter plus content search, new chat, rename, export, delete | `GET`/`POST /api/sessions`, `PATCH`/`DELETE /api/sessions/{id}`, `GET /api/sessions/{id}/export`, `GET /api/search` |
-| Memori | `MEMORY.md`, `USER.md`, `SOUL.md` edited in place, budget meter | `GET`/`PUT /api/memory`, `GET`/`PUT /api/soul` |
-| Alat | usage, model chips plus "Otomatis", the tool catalogue with the exact JSON Schema, the skill index | `GET /api/tools`, `GET`/`POST /api/models`, `GET /api/skills` |
-| Todo | the session's `todo_list` state | `GET /api/todos` |
-| Setelan | temperature, iteration cap, context budget, memory budget — applied live and saved to `AXO_HOME/config.json` | `GET`/`PUT /api/settings` |
+| Chat stream | `POST /v1/chat` | `Agent::run_turn` — `meta`, `delta`, `tool`, `error` SSE frames |
+| Engine facts | `GET /health`, `GET /api/freellmapi/status` | AxoLLM catalogue, skills count, workspace |
+| BYOK | `GET`/`POST /api/freellmapi/keys`, `DELETE /api/freellmapi/keys/{id}` | key list in the session store |
+| Memory vault | `GET`/`POST /api/memory`, `PATCH`/`DELETE /api/memory/{id}` | `MEMORY.md` + `USER.md` entries |
+| Skills | `GET /api/skills/search` | `AXO_HOME/skills/*` |
+| Projects | `GET /api/projects`, `POST /api/projects/template` | the workspace tree |
+| Files | `GET /api/files`, `/manifest`, `/download` | workspace files, path-checked |
+| Terminal | `POST /api/terminal/exec` | `sh -lc` in the workspace, tool timeout |
+| Run panel | `GET /api/run/runtime`, `POST /api/run/prepare` | platform + project snapshot |
+| Browser | `GET /api/browser/status`, `/fetch` | the engine's HTTP client |
 
-The composer's mode chip (Chat, Dokumen, Riset, Koding, Slide, Tabel) appends
-one instruction line after the user's words, never before: the engine titles a
-conversation from the start of its first message, and the transcript strips the
-line again. The status under the composer reports the phase, the token counters
-and the context meter. Nothing in the engine knows the web exists.
+The composer's mode chip sends `mode`; the engine appends that one line as a
+trailing `## Mode` section, so the Hermes instructions above it stay
+byte-for-byte intact. Every other engine surface (`/api/tools`, `/api/memory`
+files, sessions, `/api/stop`) still answers under its own path for the CLI and
+for future screens.
 
 ## The mascot
 
-The mascot is Axo's companion, exactly as Axo draws it: the plush body from
-[`EXELYN404/axo`](https://github.com/EXELYN404/axo)
-(`public/brand/axo-plush.png`, served at `/brand/axo-plush.png`) with the CSS
-face, headphones and laptop from `companion-avatar.css`. While a turn runs the
-`working` class puts the headphones and laptop on; the header pill and the
-status dot carry the phase. The favicon is the rendered PNG
-(`assets/axo-favicon.png`).
+The mascot is Axo's, taken from the upstream app (`web/public/`): the plush
+body, the CSS face and the header avatar. The TUI banner is the same character
+drawn in Unicode blocks. `assets/axo-mascot.png` and `assets/axo-favicon.png`
+keep the source art the README and the icons were made from.
 
 ## Documentation
 

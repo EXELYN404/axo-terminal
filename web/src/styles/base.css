@@ -1,0 +1,356 @@
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--chat-paper);
+  color: var(--ink);
+  overflow: hidden;
+  font-family: inherit;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.companion-shell {
+  position: fixed;
+  inset: 0;
+  top: var(--app-top, 0px);
+  height: var(--app-height, 100dvh);
+  min-height: 0;
+  overflow: hidden;
+  background: var(--chat-paper);
+  color: var(--ink);
+}
+
+.companion-main {
+  height: 100%;
+  max-width: 780px;
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+.companion-header {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: calc(156px + env(safe-area-inset-top));
+  padding-top: env(safe-area-inset-top);
+  z-index: 30;
+  pointer-events: none;
+}
+
+.companion-header::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: calc(env(safe-area-inset-top) + 92px);
+  background: linear-gradient(var(--chat-paper) 62%, transparent);
+  pointer-events: none;
+}
+
+.companion-header > * {
+  pointer-events: auto;
+}
+
+/* Content pages scroll under the floating mascot, so the fade reaches past the
+   header box and stops exactly where the first line of content begins. */
+.companion-main.content-page .companion-header::before,
+.companion-main.chat-page .companion-header::before {
+  height: calc(env(safe-area-inset-top) + 132px);
+  background: linear-gradient(var(--chat-paper) 78%, transparent);
+}
+
+.glass-button {
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    inset 0 0 0 2px var(--glass-inset),
+    var(--glass-shadow);
+  border-radius: 50%;
+  background: var(--surface-glass);
+  -webkit-backdrop-filter: blur(18px) saturate(1.6);
+  backdrop-filter: blur(18px) saturate(1.6);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink);
+  flex-shrink: 0;
+  transition: transform 120ms ease-out;
+}
+
+.glass-button:not(:disabled):active {
+  transform: scale(0.92);
+}
+
+.header-left {
+  position: absolute;
+  top: env(safe-area-inset-top);
+  left: 16px;
+}
+
+.header-actions {
+  position: absolute;
+  top: calc(4px + env(safe-area-inset-top));
+  right: 20px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.header-actions .header-right,
+.header-actions .header-phone {
+  position: static;
+  width: 36px;
+  height: 36px;
+}
+
+.companion-status {
+  position: absolute;
+  top: env(safe-area-inset-top);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  transition: transform 120ms ease-out;
+}
+
+.companion-status:active {
+  transform: translateX(-50%) scale(0.96);
+}
+
+.companion-name {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: min(210px, calc(100vw - 200px));
+  background: var(--surface-glass);
+  -webkit-backdrop-filter: blur(20px) saturate(1.6);
+  backdrop-filter: blur(20px) saturate(1.6);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    inset 0 0 0 2px var(--glass-inset),
+    0 3px 12px rgb(0 0 0 / 4%);
+  border-radius: 26px;
+  padding: 6px 14px;
+  min-height: 34px;
+  margin-top: -6px;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--ink);
+}
+
+.companion-name-text {
+  display: block;
+}
+
+/* While the companion works, its pill grows a live capsule that names the
+   current stream step: reading, writing, running commands, composing. */
+.companion-subtitle {
+  display: block;
+  max-width: 100%;
+  margin-top: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  animation: companion-subtitle-in var(--motion-fade-duration) ease-out;
+}
+
+.companion-subtitle.attention {
+  color: var(--ink);
+  background: var(--surface-2);
+}
+
+@keyframes companion-subtitle-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+
+.companion-content {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding-top: calc(132px + env(safe-area-inset-top));
+  padding-bottom: calc(104px + env(safe-area-inset-bottom));
+  overscroll-behavior: contain;
+}
+
+.axo-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+
+.axo-card {
+  background: var(--card-bg);
+  border: 0;
+  border-radius: 22px;
+  box-shadow: var(--card-shadow);
+  color: var(--ink);
+}
+
+.axo-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  transition: transform 120ms ease-out, opacity 120ms ease-out;
+}
+
+.axo-btn:active {
+  transform: scale(0.96);
+}
+
+.axo-btn:disabled {
+  opacity: 0.5;
+}
+
+.axo-btn-primary {
+  background: var(--accent-fill);
+  color: var(--accent-fill-ink);
+}
+
+.axo-btn-ghost {
+  background: transparent;
+  color: var(--muted);
+}
+
+.axo-btn-small {
+  min-height: 32px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+
+.axo-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink);
+  transition: background-color 120ms ease-out, transform 120ms ease-out;
+}
+
+.axo-icon-btn:not(:disabled):active {
+  transform: scale(0.92);
+  background: var(--surface-2);
+}
+
+.axo-icon-btn:disabled {
+  color: var(--muted);
+  opacity: 0.45;
+}
+
+.axo-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.axo-kicker {
+  margin: 0 4px 8px;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.axo-spin {
+  animation: axo-spin 0.9s linear infinite;
+}
+
+@keyframes axo-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Reduce Motion turns movement into a crossfade. The mascot keeps its idle
+   life unless the person switches "Mascot animation" off in Settings. */
+@media (prefers-reduced-motion: reduce) {
+  *:not(.motion-keep, .motion-keep *),
+  *:not(.motion-keep, .motion-keep *)::before,
+  *:not(.motion-keep, .motion-keep *)::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  html[data-mascot-motion="off"] .motion-keep,
+  html[data-mascot-motion="off"] .motion-keep *,
+  html[data-mascot-motion="off"] .motion-keep *::before,
+  html[data-mascot-motion="off"] .motion-keep *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "name": "axo",
+  "version": "0.1.9",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.21"
+  },
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 0.0.0.0",
+    "test": "vitest run",
+    "check": "tsc --noEmit && vitest run",
+    "icons": "node scripts/generate-icons.mjs",
+    "tauri": "tauri",
+    "dev:all": "./dev-all.sh",
+    "rust:build": "cargo build --release --manifest-path axo-rust/Cargo.toml -p axo-server",
+    "rust:test": "cargo test --manifest-path axo-rust/Cargo.toml",
+    "check:all": "npm run check && npm run rust:test"
+  },
+  "dependencies": {
+    "@assistant-ui/react": "^0.16.0",
+    "@assistant-ui/react-markdown": "^0.14.31",
+    "@fontsource/dm-sans": "^5.3.0",
+    "@jitl/quickjs-wasmfile-release-sync": "^0.32.0",
+    "@webcontainer/api": "^1.6.4",
+    "chart.js": "^4.6.4",
+    "docx-preview": "^0.4.1",
+    "katex": "^0.19.3",
+    "lucide-react": "^0.468.0",
+    "pdfjs-dist": "^3.11.174",
+    "pptxviewjs": "^1.2.0",
+    "quickjs-emscripten-core": "^0.32.0",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1",
+    "react-markdown": "^10.1.0",
+    "react-syntax-highlighter": "^16.1.2",
+    "rehype-katex": "^7.0.1",
+    "remark-gfm": "^4.0.1",
+    "remark-math": "^6.0.0",
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.9.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.1.10",
+    "@types/react-dom": "^19.1.9",
+    "@types/react-syntax-highlighter": "^15.5.13",
+    "@vitejs/plugin-react": "^5.0.0",
+    "fake-indexeddb": "^6.2.5",
+    "jsdom": "^31.3.0",
+    "sharp": "^0.35.5",
+    "typescript": "^5.9.2",
+    "vite": "^7.1.3",
+    "vitest": "^3.2.4"
+  }
+}
