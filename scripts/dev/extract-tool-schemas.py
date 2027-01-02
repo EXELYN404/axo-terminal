@@ -35,6 +35,7 @@ TARGETS = {
     "tools/session_search_tool.py": ["SESSION_SEARCH_SCHEMA"],
     "tools/todo_tool.py": ["TODO_SCHEMA"],
     "tools/delegate_task_tool.py": ["DELEGATE_TASK_SCHEMA"],
+    "tools/cronjob_tools.py": ["CRONJOB_SCHEMA"],
 }
 
 
@@ -105,6 +106,10 @@ def const_value(node, consts, depth=0):
             args = [const_value(arg, consts, depth + 1) for arg in node.args]
             kwargs = {kw.arg: const_value(kw.value, consts, depth + 1) for kw in node.keywords if kw.arg}
             return builder(*args, **kwargs)
+        # A module-level helper with a single return, e.g.
+        # `_script_description("the profile HERMES_HOME")`.
+        args = [const_value(arg, consts, depth + 1) for arg in node.args]
+        return _function_return(ROOT_TREE, node.func.id, args, consts)
     raise Unresolved(type(node).__name__)
 
 
@@ -133,6 +138,20 @@ def _zero_arg_function_return(tree, name, consts):
                     scope[arg.arg] = const_value(default, consts)
                 except Unresolved:
                     pass
+            for inner in stmt.body:
+                if isinstance(inner, ast.Return) and inner.value is not None:
+                    return const_value(inner.value, scope)
+    raise Unresolved(name)
+
+
+def _function_return(tree, name, args, consts):
+    for stmt in tree.body:
+        if isinstance(stmt, ast.FunctionDef) and stmt.name == name:
+            scope = dict(consts)
+            params = [arg.arg for arg in stmt.args.args]
+            if len(params) != len(args):
+                raise Unresolved(f"{name}/{len(args)} args")
+            scope.update(dict(zip(params, args)))
             for inner in stmt.body:
                 if isinstance(inner, ast.Return) and inner.value is not None:
                     return const_value(inner.value, scope)
