@@ -166,23 +166,36 @@ reload rule. This is the largest known parity gap and the next piece of work.
 Each of these is a capability gap, not a change to what the agent already knows
 how to do.
 
-## 9. The shell: Hermes capabilities, Axo screens
+## 9. The shell: Hermes capabilities, one surface each
 
-The web UI is Axo's design system serving Hermes' capabilities. Layout and
-components come from Axo's stylesheets (`assets/web/muse/`); the data behind
-them comes from the same core the CLI uses, so nothing in the engine knows the
-web exists.
+The web shell is a three-column console served from the same binary. Axo
+supplies the palette and the mascot; the layout is this project's own. Every
+surface reads and writes through the core the CLI uses, so the engine still does
+not know the web exists.
 
 | Hermes capability | Where it lives in the shell |
 | --- | --- |
-| Streaming answer, tool calls, phases | chat thread: bubbles, tool cards, companion state |
+| Streaming answer, phases | thread: streamed markdown, phase text in the status bar |
+| Tool calls with arguments and output | tool cards: name, arguments, collapsible output, running/failed dot |
 | Stop mid-answer | composer swaps send for stop; `POST /api/stop` flips the loop's flag |
-| `MEMORY.md` / `USER.md` | Memori tab, edited in place and read at every turn |
+| Queued input while a turn runs | messages typed mid-turn wait above the composer and send in order |
+| `MEMORY.md` / `USER.md` | Memori tab, edited in place, budget meter under the field |
+| `SOUL.md` | Memori tab, third segment; replaces the identity line of the prompt |
 | `skills_list` / `skill_view` | Skill tab: index plus `SKILL.md` bodies |
 | `todo_list` | Todo tab, reading the session's stored list |
-| Tool catalogue and model choice | Alat tab: tool names and descriptions, model chips, usage and context |
-| Sessions and `session_search` | drawer: day groups, activate, delete, search |
+| Tool catalogue | Alat tab: name, description, and the exact JSON Schema sent to the model |
+| Model choice and rotation | Ringkasan tab: catalogue chips plus "Otomatis" to unpin |
+| Usage and context | Ringkasan tab stats, plus the meter under the composer |
+| Sessions and `session_search` | rail: day groups, local filter, activate, rename, delete |
+| Transcript export | header download and Ringkasan action → `GET /api/sessions/{id}/export` |
+| Runtime configuration | Setelan tab: temperature, iteration cap, context and memory budgets |
+| Environment facts | Setelan tab: workspace, home, bind, provider, BYOK, tool timeout |
 
-Composer modes (Chat, Dokumen, Riset, Koding, Slide, Tabel) are the one place
-where the shell touches a message: a mode appends a single instruction line.
-They never edit a schema, the system prompt or the agentic loop.
+### Deliberate gaps in the shell
+
+| Hermes surface | Why it is not here |
+| --- | --- |
+| Rewind / edit a past turn | the store has no truncate path; adding one changes the loop's contract |
+| Skill authoring in the UI | `skill_manage` is absent from the engine; skills are read from disk |
+| Agents, connectors, billing overlays | those subsystems were not ported (see section 8) |
+| Journey / usage history view | usage is a per-process counter, not a stored series |

@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="AXO">
-  <rect width="64" height="64" rx="14" fill="#f6f1ea"/>
-  <path d="M18 26c-2-8 0-13 4-14 4-1 7 3 8 9" fill="#f0bfcc" stroke="#dda6b5" stroke-width="2"/>
-  <path d="M46 26c2-8 0-13-4-14-4-1-7 3-8 9" fill="#f0bfcc" stroke="#dda6b5" stroke-width="2"/>
-  <ellipse cx="32" cy="36" rx="16" ry="14" fill="#fff6ea" stroke="#ecd0b4" stroke-width="2"/>
-  <ellipse cx="26" cy="34" rx="2" ry="2.4" fill="#3b2b24"/>
-  <ellipse cx="38" cy="34" rx="2" ry="2.4" fill="#3b2b24"/>
-  <path d="M29 41q3 3 6 0" stroke="#3b2b24" stroke-width="2" fill="none" stroke-linecap="round"/>
-</svg>
