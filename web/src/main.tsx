@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import { BootSplash } from "./SplashScreen";
+import { installMotionBudget } from "./lib/motion-budget";
 import { applyMascotMotion, applyTheme, readSettings } from "./lib/settings";
 import "./motion.css";
 import "./companion-avatar.css";
@@ -16,6 +17,10 @@ import "./styles/settings.css";
 import "./styles/splash.css";
 import "./styles/fonts.css";
 import "./styles/hermes.css";
+import "./styles/preview.css";
+import "./styles/update.css";
+
+installMotionBudget();
 
 const initialSettings = readSettings();
 applyTheme(initialSettings.theme);

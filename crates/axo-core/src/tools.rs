@@ -58,6 +58,7 @@ pub struct Shared {
     pub memory: Arc<MemoryStore>,
     pub http: reqwest::Client,
     pub session_id: String,
+    pub runtime: Arc<crate::runtime::Runtime>,
 }
 
 pub struct Registry {
@@ -167,15 +168,37 @@ async fn terminal(args: &Value, shared: &Shared) -> Result<String> {
         .unwrap_or(180)
         .min(shared.config.tool_timeout_secs.max(1));
 
-    let mut process = tokio::process::Command::new("sh");
-    process.arg("-c").arg(command).current_dir(&workdir).kill_on_drop(true);
+    let isolated = shared.runtime.mode() == crate::runtime::Mode::Isolated;
+    let jail = jail_dir(&shared.config.workspace, &workdir);
+    std::fs::create_dir_all(&jail).ok();
+
+    let mut process = if isolated {
+        let argv = shared.runtime.proot_command(command, &jail)?;
+        let mut process = tokio::process::Command::new(&argv[0]);
+        process.args(&argv[1..]);
+        process.current_dir(&jail);
+        if let Some(parent) = std::path::Path::new(&argv[0]).parent() {
+            process.env("LD_LIBRARY_PATH", parent);
+        }
+        process.env("PROOT_NO_SECCOMP", "1");
+        process.env("PROOT_TMPDIR", &jail);
+        process
+    } else {
+        let mut process = tokio::process::Command::new("sh");
+        process.arg("-c").arg(command).current_dir(&jail);
+        process.env("HOME", &jail);
+        process.env("TMPDIR", &jail);
+        process.env("PWD", &jail);
+        process
+    };
+    process.kill_on_drop(true);
 
     if background {
         let child = process.spawn().context("spawn background command")?;
         let pid = child.id().unwrap_or(0);
         return Ok(format!(
             "Started in the background (pid {pid}) in {}. Output is not captured by this call; redirect it to a file if you need it.",
-            workdir.display()
+            jail.display()
         ));
     }
 
@@ -188,10 +211,11 @@ async fn terminal(args: &Value, shared: &Shared) -> Result<String> {
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     let mut report = format!(
-        "exit={} time={}ms cwd={}\n",
+        "exit={} time={}ms cwd={} runtime={}\n",
         output.status.code().map(|c| c.to_string()).unwrap_or_else(|| "signal".into()),
         elapsed,
-        workdir.display()
+        jail.display(),
+        if isolated { "isolated" } else { "standard" }
     );
     if !stdout.trim().is_empty() {
         report.push_str("--- stdout ---\n");
@@ -204,6 +228,24 @@ async fn terminal(args: &Value, shared: &Shared) -> Result<String> {
         report.push('\n');
     }
     Ok(report)
+}
+
+/// Keep a command inside the workspace: a relative `workdir` is resolved
+/// against it and anything that escapes is folded back to the root.
+fn jail_dir(workspace: &std::path::Path, requested: &std::path::Path) -> PathBuf {
+    let root = workspace.canonicalize().unwrap_or_else(|_| workspace.to_path_buf());
+    let candidate = requested.canonicalize().unwrap_or_else(|_| {
+        if requested.is_absolute() {
+            requested.to_path_buf()
+        } else {
+            root.join(requested)
+        }
+    });
+    if candidate.starts_with(&root) {
+        candidate
+    } else {
+        root
+    }
 }
 
 fn read_file(args: &Value, shared: &Shared) -> Result<String> {
@@ -385,36 +427,22 @@ async fn web_search(args: &Value, shared: &Shared) -> Result<String> {
     if query.trim().is_empty() {
         anyhow::bail!("web_search needs a 'query'");
     }
-    let limit = args.get("limit").and_then(|v| v.as_u64()).unwrap_or(8) as usize;
-    let url = format!("https://lite.duckduckgo.com/lite/?q={}", urlencode(query));
-    let body = shared
-        .http
-        .get(&url)
-        .header("user-agent", "Mozilla/5.0 (compatible; axo-agent)")
-        .timeout(Duration::from_secs(25))
-        .send()
-        .await
-        .context("search request")?
-        .text()
-        .await
-        .context("search body")?;
-    let mut results: Vec<String> = Vec::new();
-    let link = regex::Regex::new(r#"(?is)<a[^>]+class="result-link"[^>]*href="([^"]+)"[^>]*>(.*?)</a>"#).unwrap();
-    let snippet = regex::Regex::new(r#"(?is)<td[^>]*class="result-snippet"[^>]*>(.*?)</td>"#).unwrap();
-    let snippets: Vec<String> = snippet.captures_iter(&body).map(|cap| strip_html(&cap[1])).collect();
-    for (index, cap) in link.captures_iter(&body).enumerate() {
-        if results.len() >= limit {
-            break;
+    let limit = args.get("limit").and_then(|v| v.as_u64()).unwrap_or(5).clamp(1, 100) as usize;
+    let hits = crate::websearch::search(&shared.http, query, limit).await;
+    if hits.is_empty() {
+        return Ok(format!(
+            "No results for {query:?}. Every backend (SearXNG pool, DuckDuckGo, Wikipedia, GitHub, Stack Exchange) came back empty or was rate limited; try a shorter query or a site: filter."
+        ));
+    }
+    let mut out = String::new();
+    for (index, hit) in hits.iter().enumerate() {
+        out.push_str(&format!("{}. {}\n   {}\n", index + 1, hit.title, hit.url));
+        if !hit.snippet.is_empty() {
+            out.push_str(&format!("   {}\n", hit.snippet));
         }
-        let href = &cap[1];
-        let title = strip_html(&cap[2]);
-        let text = snippets.get(index).cloned().unwrap_or_default();
-        results.push(format!("{}. {}\n   {}\n   {}", results.len() + 1, title, href, text));
+        out.push_str(&format!("   [{}]\n", hit.source));
     }
-    if results.is_empty() {
-        return Ok(format!("No results for {query:?} (search backend returned an unexpected page)."));
-    }
-    Ok(results.join("\n"))
+    Ok(out)
 }
 
 async fn web_extract(args: &Value, shared: &Shared) -> Result<String> {
@@ -426,23 +454,11 @@ async fn web_extract(args: &Value, shared: &Shared) -> Result<String> {
     if urls.is_empty() {
         anyhow::bail!("web_extract needs 'urls'");
     }
-    let char_limit = args.get("char_limit").and_then(|v| v.as_u64()).unwrap_or(20_000) as usize;
+    let char_limit = args.get("char_limit").and_then(|v| v.as_u64()).unwrap_or(15_000) as usize;
     let mut out = String::new();
-    for url in urls {
-        let response = shared
-            .http
-            .get(&url)
-            .header("user-agent", "Mozilla/5.0 (compatible; axo-agent)")
-            .timeout(Duration::from_secs(30))
-            .send()
-            .await;
-        match response {
-            Ok(response) => {
-                let status = response.status();
-                let body = response.text().await.unwrap_or_default();
-                let text = strip_html(&body);
-                out.push_str(&format!("## {url} (HTTP {})\n{}\n\n", status.as_u16(), clamp(&text, char_limit)));
-            }
+    for url in urls.iter().take(5) {
+        match crate::websearch::read(&shared.http, url, char_limit).await {
+            Ok(markdown) => out.push_str(&format!("## {url}\n{markdown}\n\n")),
             Err(error) => out.push_str(&format!("## {url}\nError: {error}\n\n")),
         }
     }
@@ -1124,42 +1140,6 @@ fn todo_list(args: &Value, shared: &Shared) -> Result<String> {
     Ok(out)
 }
 
-fn strip_html(html: &str) -> String {
-    let scripts = regex::Regex::new(r"(?is)<(script|style)[^>]*>.*?</(script|style)>").unwrap();
-    let tags = regex::Regex::new(r"(?is)<[^>]+>").unwrap();
-    let spaces = regex::Regex::new(r"[ \t\r\f\v]+").unwrap();
-    let blank = regex::Regex::new(r"\n{3,}").unwrap();
-    let text = scripts.replace_all(html, " ");
-    let text = tags.replace_all(&text, " ");
-    let text = text
-        .replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&nbsp;", " ");
-    let text = spaces.replace_all(&text, " ");
-    blank.replace_all(&text, "\n\n").trim().to_string()
-}
-
-fn clamp(text: &str, limit: usize) -> String {
-    if text.chars().count() <= limit {
-        return text.to_string();
-    }
-    text.chars().take(limit).collect::<String>() + "\n…[truncated]"
-}
-
-fn urlencode(raw: &str) -> String {
-    let mut out = String::new();
-    for byte in raw.bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(byte as char),
-            b' ' => out.push('+'),
-            other => out.push_str(&format!("%{other:02X}")),
-        }
-    }
-    out
-}
 
 #[cfg(test)]
 mod tests {
@@ -1213,6 +1193,7 @@ mod tests {
             memory: Arc::new(MemoryStore::new(dir.join("MEMORY.md"), dir.join("USER.md"))),
             http: crate::llm::http_client().unwrap(),
             session_id: "test".into(),
+            runtime: crate::runtime::global(&dir, crate::runtime::Mode::Standard, None, String::new()),
         };
         let args = serde_json::json!({"path": "sample.txt", "old_string": "beta", "new_string": "gamma"});
         let result = patch(&args, &shared).unwrap();
@@ -1232,6 +1213,7 @@ mod tests {
             memory: Arc::new(MemoryStore::new(dir.join("MEMORY.md"), dir.join("USER.md"))),
             http: crate::llm::http_client().unwrap(),
             session_id: "test".into(),
+            runtime: crate::runtime::global(dir, crate::runtime::Mode::Standard, None, String::new()),
         }
     }
 
@@ -1318,6 +1300,7 @@ mod tests {
             memory: Arc::new(MemoryStore::new(dir.join("MEMORY.md"), dir.join("USER.md"))),
             http: crate::llm::http_client().unwrap(),
             session_id: "test".into(),
+            runtime: crate::runtime::global(&dir, crate::runtime::Mode::Standard, None, String::new()),
         };
         let out = read_file(&serde_json::json!({"path": "f.txt", "offset": 2, "limit": 1}), &shared).unwrap();
         assert!(out.contains("     2|two"));
@@ -1336,6 +1319,7 @@ mod tests {
             memory: Arc::new(MemoryStore::new(dir.join("MEMORY.md"), dir.join("USER.md"))),
             http: crate::llm::http_client().unwrap(),
             session_id: "test".into(),
+            runtime: crate::runtime::global(dir, crate::runtime::Mode::Standard, None, String::new()),
         }
     }
 

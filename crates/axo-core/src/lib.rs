@@ -14,8 +14,10 @@ pub mod llm;
 pub mod memory;
 pub mod prompt;
 pub mod prompt_text;
+pub mod runtime;
 pub mod store;
 pub mod tools;
+pub mod websearch;
 
 pub use agent::{Agent, AgentEvent, Phase};
 pub use config::Config;

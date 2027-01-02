@@ -1,4 +1,4 @@
-import { ArrowUpRight } from "lucide-react";
+import { ArrowDown, ArrowUpRight } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MODE_PROGRESS, activityForTool } from "../../shared/companion-activity";
 import type { ApprovalRequest, ChatMessage, ModeId, Session, ToolEvent } from "../../shared/types";
@@ -16,7 +16,7 @@ import {
   updateSession,
 } from "../lib/history";
 import { axoPresence, axoProgress } from "../lib/presence";
-import { appendDelta, readSSE } from "../lib/stream";
+import { appendDelta, createPaintBatcher, readSSE } from "../lib/stream";
 import type { Settings } from "../lib/settings";
 
 /** A pool-wide 429 from AxoLLM is one line for the user, not ten upstream dumps. */
@@ -53,6 +53,7 @@ export function ChatPage({
   onEmptyChange,
   onOpenActions,
   actionsLabel,
+  onTurnFinished,
 }: {
   settings: Settings;
   mode: ModeId;
@@ -66,6 +67,8 @@ export function ChatPage({
   onEmptyChange?: (empty: boolean) => void;
   onOpenActions?: () => void;
   actionsLabel?: string;
+  /** Fired after a turn lands, so the Live Preview can re-list the workspace. */
+  onTurnFinished?: () => void;
 }) {
   const [session, setSession] = useState<Session | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -84,6 +87,8 @@ export function ChatPage({
   });
   const appliedSeed = useRef<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  const stickToBottom = useRef(true);
+  const [atBottom, setAtBottom] = useState(true);
 
   useEffect(() => {
     const onOnline = () => setOnline(true);
@@ -126,6 +131,7 @@ export function ChatPage({
       if (!found || cancelled) return;
       const loaded = await listMessages(found.id);
       if (cancelled) return;
+      stickToBottom.current = true;
       setSession(found);
       setMessages(loaded);
       onModeChange(found.mode);
@@ -146,12 +152,31 @@ export function ChatPage({
   useEffect(() => {
     const node = scroller.current;
     if (!node || messages.length === 0) return;
+    // Reading back through the thread while a reply streams must not yank the
+    // view down on every token; only follow when the reader is at the bottom.
+    if (!stickToBottom.current) return;
     // One frame later, so a card that just mounted is already in the height.
     const frame = requestAnimationFrame(() =>
       node.scrollTo({ top: node.scrollHeight, behavior: "auto" }),
     );
     return () => cancelAnimationFrame(frame);
   }, [messages, streaming]);
+
+  const trackScroll = useCallback(() => {
+    const node = scroller.current;
+    if (!node) return;
+    const near = node.scrollHeight - node.scrollTop - node.clientHeight < 140;
+    stickToBottom.current = near;
+    setAtBottom(near);
+  }, []);
+
+  const jumpToLatest = useCallback(() => {
+    const node = scroller.current;
+    if (!node) return;
+    stickToBottom.current = true;
+    setAtBottom(true);
+    node.scrollTo({ top: node.scrollHeight, behavior: "smooth" });
+  }, []);
 
   const patchMessage = useCallback((id: string, patch: Partial<ChatMessage>) => {
     setMessages((current) =>
@@ -192,6 +217,7 @@ export function ChatPage({
         return;
       }
       setInput("");
+      stickToBottom.current = true;
 
       let current = session;
       if (!current) {
@@ -267,6 +293,9 @@ export function ChatPage({
       let failure: string | undefined;
       let phase: "thinking" | "working" | "speaking" | "attention" = "thinking";
       let retrying = false;
+      const painter = createPaintBatcher((text) =>
+        patchMessage(assistantMessage.id, { content: text }),
+      );
 
       try {
         const response = await api.openChat(
@@ -297,12 +326,13 @@ export function ChatPage({
               const delta = JSON.parse(event.data) as { text?: string };
               // One accumulated string, replaced into the same bubble.
               content = appendDelta(content, delta.text ?? "");
-              patchMessage(assistantMessage.id, { content });
+              painter.push(content);
               if (phase !== "speaking" && phase !== "attention") {
                 phase = "speaking";
                 axoPresence.working(mode, MODE_PROGRESS[mode].writing, "speaking");
               }
             } else if (event.event === "tool") {
+              painter.flush();
               const tool = JSON.parse(event.data) as ToolEvent;
               const index = tools.findIndex((item) => item.id === tool.id);
               if (index >= 0) tools[index] = tool;
@@ -359,6 +389,8 @@ export function ChatPage({
           window.setTimeout(() => void send(text), 2000);
         }
       } finally {
+        painter.flush();
+        painter.stop();
         abort.current = null;
         setStreaming(false);
         streamingId.current = null;
@@ -386,6 +418,7 @@ export function ChatPage({
           return;
         }
         if (finished.content || finished.error) await saveMessage(finished);
+        onTurnFinished?.();
         if (finished.content && !finished.error && settings.cacheAnswers) {
           try {
             localStorage.setItem(cacheKey, finished.content);
@@ -416,6 +449,7 @@ export function ChatPage({
       settings.execution,
       settings.strategy,
       streaming,
+      onTurnFinished,
     ],
   );
 
@@ -496,7 +530,7 @@ export function ChatPage({
 
   return (
     <section className="axo-chat">
-      <div className="chat-timeline axo-chat-scroll" ref={scroller}>
+      <div className="chat-timeline axo-chat-scroll" ref={scroller} onScroll={trackScroll}>
         {empty ? (
           <div className="axo-chat-empty">
             <MascotHome
@@ -528,6 +562,12 @@ export function ChatPage({
           />
         )}
       </div>
+      {!atBottom && messages.length > 0 ? (
+        <button type="button" className="chat-jump" onClick={jumpToLatest} aria-label="Scroll to latest">
+          <ArrowDown size={15} strokeWidth={2.2} />
+          <span>Latest</span>
+        </button>
+      ) : null}
       {!online ? (
         <div className="axo-offline-banner" role="status">
           You are offline. Messages are queued and will send when reconnected.

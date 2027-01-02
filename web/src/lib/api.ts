@@ -315,6 +315,7 @@ export const api = {
     request<WorkspaceListing>(`/api/workspace?path=${encodeURIComponent(path)}`),
   workspaceFile: (path: string) =>
     request<WorkspaceFile>(`/api/workspace/file?path=${encodeURIComponent(path)}`),
+  preview: () => request<PreviewListing>("/api/preview"),
   tools: () => request<{ count: number; tools: ToolInfo[] }>("/api/tools"),
   engine: () => request<EngineInfo>("/api/engine"),
   applyEngine: (body: { model?: string; api_key?: string; base_url?: string }) =>
@@ -331,6 +332,24 @@ export const api = {
     request<{ removed: boolean }>(`/api/cron/${encodeURIComponent(id)}`, { method: "DELETE" }),
   runCron: (id: string) =>
     request<{ started: string }>(`/api/cron/${encodeURIComponent(id)}/run`, { method: "POST" }),
+  runtime: () => request<RuntimeStatus>("/api/runtime"),
+  setRuntimeMode: (mode: "standard" | "isolated") =>
+    request<RuntimeStatus>("/api/runtime", post({ mode })),
+  installRuntime: () => request<RuntimeStatus>("/api/runtime/install", post({})),
+  resetRuntime: () => request<RuntimeStatus>("/api/runtime/reset", post({})),
+};
+
+export type RuntimeProgress = { phase: string; percent: number; message: string };
+
+export type RuntimeStatus = {
+  mode: "standard" | "isolated";
+  installed: boolean;
+  rootfs_bytes: number;
+  proot: string | null;
+  busy: boolean;
+  progress: RuntimeProgress | null;
+  rootfs: string;
+  url: string;
 };
 
 export type SkillInfo = {
@@ -362,6 +381,16 @@ export type WorkspaceEntry = {
 export type WorkspaceListing = { path: string; root: string; entries: WorkspaceEntry[] };
 
 export type WorkspaceFile = { path: string; content: string; kind: string; binary: boolean };
+
+export type PreviewFile = {
+  path: string;
+  name: string;
+  kind: "page" | "markdown";
+  size: number;
+  modified: number;
+};
+
+export type PreviewListing = { root: string; files: PreviewFile[] };
 
 export type ToolInfo = { name: string; description: string; parameters: unknown };
 

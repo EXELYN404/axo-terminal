@@ -16,6 +16,10 @@ export type ToolEvent = {
   name: string;
   status: "running" | "done" | "failed";
   detail?: string;
+  /** Raw JSON arguments of the call, newlines intact. */
+  args?: string | null;
+  /** Snippet of what the tool returned, once it finished. */
+  result?: string | null;
   ms?: number;
 };
 

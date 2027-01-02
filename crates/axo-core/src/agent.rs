@@ -35,11 +35,14 @@ pub struct AgentEvent {
     pub text: Option<String>,
     pub tool: Option<String>,
     pub detail: Option<String>,
+    /// Raw tool arguments, so a UI can name the target file or command and show
+    /// the diff instead of a truncated one-line summary.
+    pub arguments: Option<String>,
 }
 
 impl AgentEvent {
     pub fn new(phase: Phase) -> Self {
-        Self { phase, text: None, tool: None, detail: None }
+        Self { phase, text: None, tool: None, detail: None, arguments: None }
     }
 
     pub fn text(mut self, text: impl Into<String>) -> Self {
@@ -54,6 +57,11 @@ impl AgentEvent {
 
     pub fn detail(mut self, detail: impl Into<String>) -> Self {
         self.detail = Some(detail.into());
+        self
+    }
+
+    pub fn arguments(mut self, arguments: impl Into<String>) -> Self {
+        self.arguments = Some(arguments.into());
         self
     }
 }
@@ -232,7 +240,19 @@ impl Agent {
             memory: Arc::clone(&self.memory),
             http: crate::llm::http_client()?,
             session_id: self.session_id.clone(),
+            runtime: self.runtime_env(),
         })
+    }
+
+    /// The sandbox the terminal tool uses; one instance per process so the
+    /// install progress is visible everywhere.
+    pub fn runtime_env(&self) -> Arc<crate::runtime::Runtime> {
+        crate::runtime::global(
+            &self.config.home,
+            self.config.runtime_mode,
+            self.config.proot.clone(),
+            self.config.rootfs_url.clone(),
+        )
     }
 
     /// A one-line style directive from the UI mode picker.
@@ -411,7 +431,8 @@ impl Agent {
                 on_event(
                     AgentEvent::new(Phase::Tool)
                         .tool(call.function.name.clone())
-                        .detail(summarize_arguments(&arguments)),
+                        .detail(summarize_arguments(&arguments))
+                        .arguments(raw_arguments(&arguments)),
                 );
                 let shared = self.shared()?;
                 let result = self.registry.execute(&call.function.name, &arguments, &shared).await;
@@ -438,6 +459,19 @@ impl Agent {
     pub fn usage(&self) -> (u64, u64) {
         (self.total_input_tokens, self.total_output_tokens)
     }
+}
+
+/// The arguments as JSON, newlines intact so a UI can colour a diff, capped so
+/// a large written file cannot flood the stream.
+fn raw_arguments(arguments: &serde_json::Value) -> String {
+    const LIMIT: usize = 4000;
+    let text = arguments.to_string();
+    if text.chars().count() <= LIMIT {
+        return text;
+    }
+    let mut out: String = text.chars().take(LIMIT).collect();
+    out.push('…');
+    out
 }
 
 fn summarize_arguments(arguments: &serde_json::Value) -> String {

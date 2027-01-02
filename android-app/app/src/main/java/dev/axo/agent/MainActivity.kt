@@ -14,7 +14,9 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.view.View
+import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.DownloadListener
 import android.webkit.JavascriptInterface
@@ -40,12 +42,22 @@ class MainActivity : android.app.Activity() {
     private val main = Handler(Looper.getMainLooper())
     private val poller = Executors.newSingleThreadExecutor()
     private var loaded = false
+    private var startedWorkspace = ""
+    private lateinit var updates: UpdateManager
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        window.setFlags(
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+        )
+
         val root = FrameLayout(this)
+        // The status bar is translucent; padding the shell keeps the app's own
+        // header clear of it instead of drawing text under the clock.
+        root.setPadding(0, statusBarHeight(), 0, 0)
         web = WebView(this)
         web.visibility = View.INVISIBLE
         splash = TextView(this).apply {
@@ -85,9 +97,84 @@ class MainActivity : android.app.Activity() {
             enqueueDownload(url, contentDisposition, mimeType)
         })
 
+        updates = UpdateManager(this, web)
+        startedWorkspace = AxoPrefs.workspace(this).absolutePath
         AxoDaemonService.start(this)
         requestNotificationPermission()
+        requestStoragePermission()
         waitForEngine()
+    }
+
+    private fun statusBarHeight(): Int {
+        val id = resources.getIdentifier("status_bar_height", "dimen", "android")
+        return if (id > 0) resources.getDimensionPixelSize(id) else 0
+    }
+
+    /**
+     * The agent writes into Download/axo/workspace so the user can open what it
+     * built with any app. Android 11+ needs "All files access" for that; the
+     * request is a one-time trip to Settings, and the engine keeps working from
+     * private storage if the user declines.
+     */
+    private fun requestStoragePermission() {
+        if (AxoPrefs.storageAsked(this)) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if (Environment.isExternalStorageManager()) return
+            AxoPrefs.markStorageAsked(this)
+            runCatching {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        Uri.parse("package:$packageName"),
+                    ),
+                )
+            }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                return
+            }
+            AxoPrefs.markStorageAsked(this)
+            requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 2)
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, results)
+        if (requestCode == 2) AxoDaemonService.restart(this)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Back from the All-files-access screen: if the workspace is now a
+        // different directory, restart the engine once so it moves with it.
+        if (!loaded) return
+        val workspace = AxoPrefs.workspace(this).absolutePath
+        if (workspace != startedWorkspace) {
+            startedWorkspace = workspace
+            AxoDaemonService.restart(this)
+        }
+    }
+
+    /**
+     * A 2 GB phone keeps the daemon alive all day. When the system asks for
+     * memory back, drop the WebView's caches rather than let the app be killed.
+     */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (!::web.isInitialized) return
+        when (level) {
+            TRIM_MEMORY_COMPLETE,
+            TRIM_MEMORY_RUNNING_CRITICAL,
+            TRIM_MEMORY_MODERATE,
+            -> {
+                web.clearCache(true)
+                web.clearFormData()
+                web.freeMemory()
+            }
+            TRIM_MEMORY_UI_HIDDEN -> web.clearCache(false)
+        }
     }
 
     private fun requestNotificationPermission() {
@@ -148,6 +235,7 @@ class MainActivity : android.app.Activity() {
     }
 
     override fun onDestroy() {
+        if (::updates.isInitialized) updates.shutdown()
         poller.shutdownNow()
         if (::web.isInitialized) web.destroy()
         super.onDestroy()
@@ -165,5 +253,32 @@ class MainActivity : android.app.Activity() {
 
         @JavascriptInterface
         fun engineUrl(): String = AxoPrefs.url(this@MainActivity)
+
+        /** `{"name":"0.1.42","code":42}` for the update sheet and Settings. */
+        @JavascriptInterface
+        fun appVersion(): String {
+            val info = packageManager.getPackageInfo(packageName, 0)
+            val name = info.versionName ?: "0.0.0"
+            val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                info.longVersionCode.toInt()
+            } else {
+                @Suppress("DEPRECATION")
+                info.versionCode
+            }
+            return "{\"name\":\"$name\",\"code\":$code}"
+        }
+
+        @JavascriptInterface
+        fun canInstallPackages(): String = if (updates.canInstall()) "true" else "false"
+
+        @JavascriptInterface
+        fun openInstallSettings() {
+            main.post { updates.openInstallSettings() }
+        }
+
+        /** Streams the APK and opens the installer; progress arrives in JS. */
+        @JavascriptInterface
+        fun installUpdate(url: String, versionName: String): String =
+            updates.start(url, versionName)
     }
 }
