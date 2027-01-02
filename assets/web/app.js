@@ -28,6 +28,7 @@ const S = {
   mode: "chat",
   queue: [],
   memoryTab: "memory",
+  hits: [],
   openTool: "",
 };
 
@@ -848,6 +849,29 @@ function renderDrawer() {
       });
     });
   }
+  if (query && S.hits.length) {
+    const titles = new Map(S.sessions.map((session) => [session.id, session.title || "Tanpa judul"]));
+    list.insertAdjacentHTML(
+      "beforeend",
+      `<section id="drawer-hits">
+        <p class="axo-drawer-group-label">Cocok di pesan</p>
+        ${S.hits
+          .map(
+            (hit) => `
+          <div class="axo-drawer-row">
+            <button type="button" class="axo-drawer-item" data-session="${escapeHtml(hit.session)}">
+              <strong>${escapeHtml(titles.get(hit.session) || hit.session)}</strong>
+              <small>${escapeHtml(hit.content || "")}</small>
+            </button>
+          </div>`,
+          )
+          .join("")}
+      </section>`,
+    );
+    list.querySelectorAll("#drawer-hits [data-session]").forEach((button) => {
+      button.addEventListener("click", () => openSession(button.dataset.session));
+    });
+  }
   $("drawer-footer").textContent = `${S.sessions.length} percakapan · tersimpan di ${S.env.home || "AXO_HOME"}`;
 }
 
@@ -1398,7 +1422,22 @@ async function boot() {
   $("drawer-close").addEventListener("click", closeDrawer);
   $("scrim").addEventListener("click", closeDrawer);
   $("drawer-new").addEventListener("click", newSession);
-  $("drawer-search").addEventListener("input", renderDrawer);
+  $("drawer-search").addEventListener("input", () => {
+    S.hits = [];
+    renderDrawer();
+    clearTimeout(boot.searchTimer);
+    const query = $("drawer-search").value.trim();
+    if (query.length < 2) return;
+    boot.searchTimer = setTimeout(async () => {
+      try {
+        const data = await json(`/api/search?q=${encodeURIComponent(query)}`);
+        S.hits = data.hits || [];
+      } catch {
+        S.hits = [];
+      }
+      if (!$("drawer").hidden) renderDrawer();
+    }, 260);
+  });
   $("home-model").addEventListener("click", openModelSheet);
   $("home-theme").addEventListener("click", toggleTheme);
   $("page-theme").addEventListener("click", toggleTheme);

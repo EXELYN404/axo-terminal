@@ -186,7 +186,7 @@ so the engine still does not know the web exists.
 | Tool catalogue | Alat page: name, description, and the exact JSON Schema sent to the model |
 | Model choice and rotation | model sheet from the topbar, and the chips on the Alat page |
 | Usage and context | Alat page stats, plus the counters and meter under the composer |
-| Sessions and `session_search` | drawer: day groups, local filter, activate, rename, export, delete |
+| Sessions and `session_search` | drawer: day groups, title filter, message search (`GET /api/search`), activate, rename, export, delete |
 | Transcript export | drawer row action and Setelan action → `GET /api/sessions/{id}/export` |
 | Runtime configuration | Setelan page: temperature, iteration cap, context and memory budgets |
 | Environment facts | Setelan page: workspace, home, bind, provider, BYOK, tool timeout |
