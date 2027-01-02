@@ -1,0 +1,137 @@
+/* The Axo loader: the companion bobbing inside a sweeping pink arc, with a
+   halo that breathes behind it. Inline uses fall back to three typing dots so
+   buttons and table rows do not grow a mascot. */
+.axo-loader {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  font-size: 1.5rem;
+}
+
+.axo-loader[data-size="large"] {
+  width: 72px;
+  height: 72px;
+}
+
+.axo-loader-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.22em;
+  font-size: 1.5rem;
+  line-height: 0;
+  color: currentColor;
+}
+
+.axo-loader-dots i {
+  width: 0.24em;
+  height: 0.24em;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.28;
+  animation: axo-load-dot 1.15s ease-in-out infinite;
+}
+
+.axo-loader-dots i:nth-child(2) {
+  animation-delay: 0.16s;
+}
+
+.axo-loader-dots i:nth-child(3) {
+  animation-delay: 0.32s;
+}
+
+.axo-loader-halo {
+  position: absolute;
+  inset: -22%;
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    rgb(249 168 198 / 45%),
+    rgb(249 168 198 / 0%) 72%
+  );
+  animation: axo-load-breathe 2.8s ease-in-out infinite;
+}
+
+.axo-loader-ring {
+  position: absolute;
+  inset: -8px;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 90deg,
+    rgb(255 215 229 / 0%) 0deg 40%,
+    #ffd7e5 60%,
+    #ff9fc0 82%,
+    rgb(247 168 196 / 0%) 96%
+  );
+  -webkit-mask: radial-gradient(
+    farthest-side,
+    transparent calc(100% - 3px),
+    #000 calc(100% - 2.5px)
+  );
+  mask: radial-gradient(
+    farthest-side,
+    transparent calc(100% - 3px),
+    #000 calc(100% - 2.5px)
+  );
+  animation: axo-load-sweep 1.5s linear infinite;
+}
+
+.axo-loader-core {
+  position: relative;
+  display: grid;
+  place-items: center;
+  animation: axo-load-bob 2.8s ease-in-out infinite;
+}
+
+@keyframes axo-load-sweep {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@keyframes axo-load-breathe {
+  0%,
+  100% {
+    transform: scale(0.86);
+    opacity: 0.5;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+}
+
+@keyframes axo-load-bob {
+  0%,
+  100% {
+    transform: translateY(1.5px);
+  }
+  50% {
+    transform: translateY(-2.5px);
+  }
+}
+
+@keyframes axo-load-dot {
+  0%,
+  70%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+  35% {
+    opacity: 1;
+    transform: translateY(-0.22em);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .axo-loader-halo,
+  .axo-loader-ring,
+  .axo-loader-core,
+  .axo-loader-dots i {
+    animation: none;
+  }
+
+  .axo-loader-ring {
+    opacity: 0.75;
+  }
+}

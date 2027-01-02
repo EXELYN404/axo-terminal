@@ -1,1039 +1,1453 @@
-// AXO AGENT web console. One file, no build step. Every panel reads and
-// writes through the same endpoints the CLI uses, so nothing here duplicates
-// agent logic: this is a surface, not a second engine.
-
-const TOKEN = new URLSearchParams(location.search).get("token") || localStorage.getItem("axo.token") || "";
-if (TOKEN) localStorage.setItem("axo.token", TOKEN);
+/* AXO AGENT — the web client.
+ *
+ * Markup and classes are Axo's (`muse/`); this file only fills them with the
+ * engine's data. Nothing here decides how the agent thinks: every turn goes
+ * through `POST /api/chat` and the same core the CLI uses.
+ */
+"use strict";
 
 const $ = (id) => document.getElementById(id);
-const el = {
-  app: document.querySelector(".app"),
-  thread: $("thread"),
-  input: $("input"),
-  send: $("send"),
-  stop: $("stop"),
-  hint: $("composer-hint"),
-  statusLeft: $("status-left"),
-  statusTokens: $("status-tokens"),
-  statusMeter: $("status-meter"),
-  railDot: $("rail-dot"),
-  railStatus: $("rail-status"),
-  railWorkspace: $("rail-workspace"),
-  railList: $("session-list"),
-  search: $("search"),
-  title: $("session-title"),
-  meta: $("session-meta"),
-  modelName: $("model-name"),
-  panel: $("panel"),
-  tabs: $("tabs"),
-  scrim: $("scrim"),
-  toast: $("toast"),
-};
+const svg = (name, cls = "i") => `<svg class="${cls}"><use href="#i-${name}"/></svg>`;
 
 const S = {
-  sessions: [],
+  token: "",
+  screen: "home",
+  page: "chat",
   session: "",
-  messages: [],
-  tools: [],
-  models: [],
-  model: "",
-  provider: "",
-  platform: "",
-  usage: { input: 0, output: 0 },
-  context: { used: 0, limit: 0 },
-  workspace: "",
-  home: "",
+  sessions: [],
+  models: { current: "", models: [], byok: false, provider: "" },
   settings: null,
-  memory: { memory: "", user: "", limit: 4000 },
-  soul: "",
+  env: {},
+  memory: { memory: "", user: "", soul: "", limit: 4000 },
+  tools: [],
   skills: [],
-  skillOpen: null,
   todos: [],
-  panel: "overview",
+  usage: { input: 0, output: 0 },
+  context: { used: 0, limit: 128000 },
+  phase: "idle",
+  mode: "chat",
   queue: [],
   memoryTab: "memory",
-  phase: "idle",
-  filter: "",
+  openTool: "",
 };
+
+const MODES = [
+  { id: "chat", label: "Chat", icon: "chat", hint: "Kirim apa adanya", instruction: "" },
+  {
+    id: "document",
+    label: "Dokumen",
+    icon: "doc",
+    hint: "Judul, lalu bagian berjudul",
+    instruction:
+      "Answer as a structured document: start with a title, then headed sections with prose and lists.",
+  },
+  {
+    id: "research",
+    label: "Riset",
+    icon: "telescope",
+    hint: "Temuan, bukti, pertanyaan terbuka",
+    instruction:
+      "Answer as a research brief: findings first, then evidence with sources, then open questions.",
+  },
+  {
+    id: "coding",
+    label: "Koding",
+    icon: "code",
+    hint: "File, perubahan, cara verifikasi",
+    instruction:
+      "Answer as a coding task: show the exact files and code changes, then how to verify them.",
+  },
+  {
+    id: "slides",
+    label: "Slide",
+    icon: "slides",
+    hint: "Satu judul per slide",
+    instruction:
+      "Answer as slide content: one heading per slide with at most five short bullets and no images.",
+  },
+  {
+    id: "spreadsheet",
+    label: "Tabel",
+    icon: "table",
+    hint: "Header lalu satu baris per data",
+    instruction:
+      "Answer as a table: header row first, one record per row, and no prose outside a short note.",
+  },
+];
 
 const PHASE_TEXT = {
   idle: "siap",
   thinking: "berpikir",
-  tool: "menjalankan alat",
   streaming: "menulis",
-  done: "selesai",
-  error: "galat",
+  tool: "menjalankan alat",
+  done: "siap",
+  error: "gagal",
 };
 
-// ── transport ──────────────────────────────────────────────────────────
+const PROMPTS = [
+  { icon: "folder", text: "Lihat isi direktori kerja dan ringkas strukturnya" },
+  { icon: "code", text: "Jalankan tes proyek ini dan jelaskan hasilnya" },
+  { icon: "globe", text: "Cari berita terbaru soal model bahasa lokal" },
+  { icon: "spark", text: "Buat rencana kerja tiga langkah untuk tugas ini" },
+];
 
-async function api(path, options = {}) {
-  const response = await fetch(path, {
-    ...options,
-    headers: {
-      "content-type": "application/json",
-      authorization: `Bearer ${TOKEN}`,
-      ...(options.headers || {}),
-    },
-  });
+/* ------------------------------------------------------------------ api */
+
+function api(path, options = {}) {
+  const headers = Object.assign({}, options.headers);
+  if (S.token) headers.authorization = `Bearer ${S.token}`;
+  if (options.body && !headers["content-type"]) headers["content-type"] = "application/json";
+  return fetch(path, Object.assign({}, options, { headers }));
+}
+
+async function json(path, options) {
+  const response = await api(path, options);
   if (!response.ok) {
-    const text = await response.text().catch(() => "");
-    throw new Error(text || `HTTP ${response.status}`);
+    const detail = await response.text();
+    throw new Error(detail || `${response.status} ${response.statusText}`);
   }
   const type = response.headers.get("content-type") || "";
   return type.includes("json") ? response.json() : response.text();
 }
 
-function toast(message) {
-  el.toast.textContent = message;
-  el.toast.hidden = false;
-  clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => {
-    el.toast.hidden = true;
-  }, 2400);
+/* ------------------------------------------------------------- helpers */
+
+function escapeHtml(value) {
+  return String(value == null ? "" : value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
-
-// ── markdown (small, deliberate subset) ────────────────────────────────
-
-const escapeHtml = (text) =>
-  String(text ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 function inline(text) {
   return escapeHtml(text)
     .replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/(^|[\s(])\*([^*\n]+)\*/g, "$1<em>$2</em>")
+    .replace(/(^|\s)\*([^*\n]+)\*/g, "$1<em>$2</em>")
     .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>');
 }
 
-function markdown(text) {
-  const lines = String(text ?? "").split("\n");
+/** Small Markdown subset: fences, headings, lists, quotes, tables, rules. */
+function markdown(source) {
+  const lines = String(source || "").split("\n");
   const out = [];
   let list = null;
-  let fence = null;
-  let buffer = [];
+  let fence = false;
+  let code = [];
+  let table = null;
 
-  const flushList = () => {
+  const closeList = () => {
     if (list) {
-      out.push(`<${list}>${buffer.join("")}</${list}>`);
+      out.push(`</${list}>`);
       list = null;
-      buffer = [];
     }
   };
-  const flushParagraph = () => {
-    if (buffer.length) {
-      out.push(`<p>${buffer.join(" ")}</p>`);
-      buffer = [];
+  const closeTable = () => {
+    if (table) {
+      out.push(`</tbody></table>`);
+      table = null;
     }
   };
 
-  for (const raw of lines) {
-    const line = raw.replace(/\s+$/, "");
-    const fenceMatch = line.match(/^```(\w*)\s*$/);
-    if (fence !== null) {
-      if (fenceMatch) {
-        out.push(`<pre><code>${escapeHtml(fence.join("\n"))}</code></pre>`);
-        fence = null;
+  for (const line of lines) {
+    if (line.trim().startsWith("```")) {
+      if (fence) {
+        out.push(`<pre><code>${escapeHtml(code.join("\n"))}</code></pre>`);
+        code = [];
+        fence = false;
       } else {
-        fence.push(raw);
+        closeList();
+        closeTable();
+        fence = true;
       }
       continue;
     }
-    if (fenceMatch) {
-      flushParagraph();
-      flushList();
-      fence = [];
+    if (fence) {
+      code.push(line);
       continue;
     }
     if (!line.trim()) {
-      flushParagraph();
-      flushList();
+      closeList();
+      closeTable();
       continue;
     }
-    const heading = line.match(/^(#{1,4})\s+(.*)$/);
+    const heading = line.match(/^(#{1,3})\s+(.*)$/);
     if (heading) {
-      flushParagraph();
-      flushList();
-      const level = Math.min(heading[1].length + 1, 4);
+      closeList();
+      closeTable();
+      const level = heading[1].length;
       out.push(`<h${level}>${inline(heading[2])}</h${level}>`);
       continue;
     }
-    if (/^>\s?/.test(line)) {
-      flushParagraph();
-      flushList();
+    if (/^(\s*)([-*]|\d+\.)\s+/.test(line)) {
+      closeTable();
+      const ordered = /^\s*\d+\./.test(line);
+      const want = ordered ? "ol" : "ul";
+      if (list !== want) {
+        closeList();
+        out.push(`<${want}>`);
+        list = want;
+      }
+      out.push(`<li>${inline(line.replace(/^(\s*)([-*]|\d+\.)\s+/, ""))}</li>`);
+      continue;
+    }
+    if (line.startsWith(">")) {
+      closeList();
+      closeTable();
       out.push(`<blockquote>${inline(line.replace(/^>\s?/, ""))}</blockquote>`);
       continue;
     }
-    const bullet = line.match(/^\s*[-*+]\s+(.*)$/);
-    if (bullet) {
-      flushParagraph();
-      if (list !== "ul") {
-        flushList();
-        list = "ul";
+    if (/^\|.*\|$/.test(line)) {
+      closeList();
+      const cells = line.slice(1, -1).split("|").map((cell) => cell.trim());
+      if (cells.every((cell) => /^:?-{2,}:?$/.test(cell))) continue;
+      if (!table) {
+        out.push("<table><tbody>");
+        table = true;
       }
-      buffer.push(`<li>${inline(bullet[1])}</li>`);
+      out.push(`<tr>${cells.map((cell) => `<td>${inline(cell)}</td>`).join("")}</tr>`);
       continue;
     }
-    const ordered = line.match(/^\s*\d+[.)]\s+(.*)$/);
-    if (ordered) {
-      flushParagraph();
-      if (list !== "ol") {
-        flushList();
-        list = "ol";
-      }
-      buffer.push(`<li>${inline(ordered[1])}</li>`);
+    if (/^---+$/.test(line.trim())) {
+      closeList();
+      closeTable();
+      out.push("<hr/>");
       continue;
     }
-    flushList();
-    buffer.push(inline(line));
+    closeList();
+    closeTable();
+    out.push(`<p>${inline(line)}</p>`);
   }
-  if (fence !== null) out.push(`<pre><code>${escapeHtml(fence.join("\n"))}</code></pre>`);
-  flushParagraph();
-  flushList();
+  if (fence && code.length) out.push(`<pre><code>${escapeHtml(code.join("\n"))}</code></pre>`);
+  closeList();
+  closeTable();
   return out.join("");
 }
 
-// ── state loading ──────────────────────────────────────────────────────
-
-async function loadState() {
-  const data = await api("/api/state");
-  Object.assign(S, {
-    sessions: data.sessions || [],
-    session: data.session || "",
-    model: data.model || "",
-    provider: data.provider || "",
-    platform: data.platform || "",
-    usage: data.usage || { input: 0, output: 0 },
-    context: data.context || { used: 0, limit: 0 },
-    workspace: data.workspace || "",
-  });
-  el.modelName.textContent = S.model || "model";
-  el.railWorkspace.textContent = S.workspace;
-  el.railWorkspace.title = S.workspace;
-  renderRail();
-  renderStatus();
-}
-
-async function loadMessages() {
-  const data = await api("/api/messages");
-  S.messages = data.messages || [];
-  renderThread();
-  renderHeaderMeta();
-}
-
-async function loadModels() {
-  const data = await api("/api/models");
-  S.models = data.models || [];
-  S.model = data.current || S.model;
-  S.provider = data.provider || S.provider;
-}
-
-async function loadTools() {
-  const data = await api("/api/tools");
-  S.tools = data.tools || [];
-}
-
-async function loadMemory() {
-  S.memory = await api("/api/memory");
-  const soul = await api("/api/soul");
-  S.soul = soul.body || "";
-}
-
-async function loadSkills() {
-  const data = await api("/api/skills");
-  S.skills = data.skills || [];
-}
-
-async function loadTodos() {
-  const data = await api("/api/todos");
-  S.todos = data.todos || [];
-}
-
-async function loadSettings() {
-  S.settings = await api("/api/settings");
-}
-
-// ── render: rail ───────────────────────────────────────────────────────
-
-const DAY = 86_400_000;
-
-function groupLabel(timestamp) {
-  const then = new Date(timestamp * 1000);
-  const now = new Date();
-  const days = Math.floor((new Date(now.toDateString()) - new Date(then.toDateString())) / DAY);
-  if (days <= 0) return "Hari ini";
-  if (days === 1) return "Kemarin";
-  if (days < 7) return "Pekan ini";
-  return "Sebelumnya";
-}
-
-function renderRail() {
-  const filter = S.filter.trim().toLowerCase();
-  const sessions = filter
-    ? S.sessions.filter((s) => `${s.title || ""} ${s.id}`.toLowerCase().includes(filter))
-    : S.sessions;
-
-  if (!sessions.length) {
-    el.railList.innerHTML = `<p class="rail-empty">${filter ? "Tidak ada yang cocok." : "Belum ada percakapan."}</p>`;
-    return;
-  }
-
-  let html = "";
-  let group = "";
-  for (const session of sessions) {
-    const label = groupLabel(session.updated_at || session.created_at || 0);
-    if (label !== group) {
-      group = label;
-      html += `<div class="rail-group">${label}</div>`;
-    }
-    const active = session.id === S.session ? " active" : "";
-    const title = session.title || "Tanpa judul";
-    const count = session.messages ?? 0;
-    html += `
-      <button class="rail-item${active}" data-act="open" data-id="${escapeHtml(session.id)}" type="button">
-        <span class="rail-item-text">
-          <span class="rail-item-title">${escapeHtml(title)}</span>
-          <span class="rail-item-meta">${count} pesan</span>
-        </span>
-      </button>`;
-  }
-  el.railList.innerHTML = html;
-}
-
-// ── render: header + status ────────────────────────────────────────────
-
-function renderHeaderMeta() {
-  const userMessages = S.messages.filter((m) => m.role === "user").length;
-  const toolCalls = S.messages.filter((m) => m.role === "tool").length;
-  const title = S.sessions.find((s) => s.id === S.session)?.title;
-  el.title.textContent = title || "Percakapan baru";
-  el.meta.textContent = S.messages.length
-    ? `${userMessages} permintaan · ${toolCalls} tool · ${S.model || "model"}`
-    : "belum ada pesan";
-}
-
-function renderStatus() {
-  const { input, output } = S.usage;
-  el.statusTokens.textContent = `${formatNumber(input)} masuk · ${formatNumber(output)} keluar`;
-  const pct = S.context.limit ? Math.min(100, Math.round((S.context.used / S.context.limit) * 100)) : 0;
-  el.statusMeter.style.width = `${pct}%`;
-  el.statusMeter.classList.toggle("hot", pct >= 70);
-  el.statusMeter.parentElement.title = `Konteks ${formatNumber(S.context.used)} / ${formatNumber(S.context.limit)} token (${pct}%)`;
-  el.statusLeft.textContent = PHASE_TEXT[S.phase] || "siap";
-  el.railStatus.textContent = PHASE_TEXT[S.phase] || "siap";
-  el.railDot.className = `dot${S.phase === "idle" ? "" : S.phase === "error" ? " err" : " busy"}`;
-}
-
-const formatNumber = (value) => {
-  const n = Number(value) || 0;
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
-  return String(n);
-};
-
-function setPhase(phase) {
-  S.phase = phase;
-  const running = phase !== "idle" && phase !== "done" && phase !== "error";
-  el.send.hidden = running;
-  el.stop.hidden = !running;
-  el.input.placeholder = running ? "Antrekan pesan berikutnya…" : "Tanya apa saja, atau minta tugas…";
-  renderStatus();
-}
-
-// ── render: thread ─────────────────────────────────────────────────────
-
-function emptyState() {
-  return `
-    <div class="empty">
-      <img class="empty-mascot" src="/assets/axo-mascot.png" alt="Axo" />
-      <h2>AXO AGENT</h2>
-      <p>Agen yang bekerja di perangkatmu: membaca berkas, menjalankan perintah, mencari di web, dan mengingat apa yang penting.</p>
-      <div class="starters">
-        <button class="starter" data-act="prompt" data-prompt="Lihat isi direktori kerja lalu ringkas isinya.">
-          <strong>Lihat direktori kerja</strong><span>terminal</span>
-        </button>
-        <button class="starter" data-act="prompt" data-prompt="Ringkas README di direktori ini.">
-          <strong>Ringkas README</strong><span>read_file</span>
-        </button>
-        <button class="starter" data-act="prompt" data-prompt="Cari kabar terbaru soal Rust 1.90.">
-          <strong>Cari kabar Rust</strong><span>web_search</span>
-        </button>
-        <button class="starter" data-act="prompt" data-prompt="Ingat: saya suka jawaban singkat dan bahasa Indonesia.">
-          <strong>Simpan preferensi</strong><span>memory</span>
-        </button>
-      </div>
-    </div>`;
-}
-
-function renderThread() {
-  if (!S.messages.length) {
-    el.thread.innerHTML = `<div class="thread-inner">${emptyState()}</div>`;
-    return;
-  }
-  const blocks = S.messages.map(messageBlock).filter(Boolean);
-  el.thread.innerHTML = `<div class="thread-inner">${blocks.join("")}</div>`;
-  el.thread.scrollTop = el.thread.scrollHeight;
-}
-
-function messageBlock(message) {
-  if (message.role === "user") {
-    return `<div class="msg msg-user"><div class="bubble">${escapeHtml(message.content)}</div></div>`;
-  }
-  if (message.role === "tool") {
-    return toolCard(message.name || "tool", "", message.content || "", "done");
-  }
-  if (message.role === "assistant") {
-    return `
-      <div class="msg">
-        <img class="msg-avatar" src="/assets/axo-mascot-96.png" alt="" />
-        <div class="msg-body"><div class="prose">${markdown(message.content)}</div></div>
-      </div>`;
-  }
-  return "";
-}
-
-function toolCard(name, args, output, status) {
-  const preview = args || (output || "").split("\n")[0].slice(0, 80);
-  return `
-    <div class="tool" data-tool="${escapeHtml(name)}">
-      <button class="tool-head" data-act="toggle-tool" type="button">
-        <i class="tool-status ${status}"></i>
-        <span class="tool-name">${escapeHtml(name)}</span>
-        <span class="tool-args">${escapeHtml(preview)}</span>
-        <svg class="tool-chevron" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5l5 5-5 5" /></svg>
-      </button>
-      <div class="tool-body" hidden><pre>${escapeHtml(output || "")}</pre></div>
-    </div>`;
-}
-
-// ── chat ───────────────────────────────────────────────────────────────
-
-function appendBlock(html) {
-  let inner = el.thread.querySelector(".thread-inner");
-  if (!inner) {
-    el.thread.innerHTML = `<div class="thread-inner"></div>`;
-    inner = el.thread.querySelector(".thread-inner");
-  }
-  inner.insertAdjacentHTML("beforeend", html);
-  el.thread.scrollTop = el.thread.scrollHeight;
-  return inner.lastElementChild;
-}
-
-function scrollThread() {
-  el.thread.scrollTop = el.thread.scrollHeight;
-}
-
-async function send(text) {
-  const message = String(text ?? el.input.value).trim();
-  if (!message) return;
-  if (S.phase !== "idle" && S.phase !== "done" && S.phase !== "error") {
-    S.queue.push(message);
-    el.input.value = "";
-    autoGrow();
-    renderQueue();
-    toast("Diantrekan; dikirim setelah giliran ini selesai.");
-    return;
-  }
-
-  el.input.value = "";
-  autoGrow();
-  if (S.messages.length === 0) el.thread.innerHTML = `<div class="thread-inner"></div>`;
-  appendBlock(`<div class="msg msg-user"><div class="bubble">${escapeHtml(message)}</div></div>`);
-  S.messages.push({ role: "user", content: message });
-  renderHeaderMeta();
-
-  const body = appendBlock(`
-    <div class="msg">
-      <img class="msg-avatar" src="/assets/axo-mascot-96.png" alt="" />
-      <div class="msg-body">
-        <div class="thinking" data-role="thinking"><i></i><i></i><i></i><span data-role="thinking-text">berpikir</span></div>
-        <div class="prose" data-role="answer" hidden></div>
-      </div>
-    </div>`);
-  const answer = body.querySelector('[data-role="answer"]');
-  const thinking = body.querySelector('[data-role="thinking"]');
-  const thinkingText = body.querySelector('[data-role="thinking-text"]');
-  let buffer = "";
-  let activeTool = null;
-
-  setPhase("thinking");
-
-  try {
-    const response = await fetch("/api/chat", {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${TOKEN}` },
-      body: JSON.stringify({ message }),
-    });
-    if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
-
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let raw = "";
-
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      raw += decoder.decode(value, { stream: true });
-      let boundary = raw.indexOf("\n\n");
-      while (boundary >= 0) {
-        const frame = raw.slice(0, boundary);
-        raw = raw.slice(boundary + 2);
-        boundary = raw.indexOf("\n\n");
-        const line = frame.split("\n").find((entry) => entry.startsWith("data:"));
-        if (!line) continue;
-        let payload;
-        try {
-          payload = JSON.parse(line.slice(5).trim());
-        } catch {
-          continue;
-        }
-
-        if (payload.phase === "thinking") {
-          setPhase("thinking");
-          thinkingText.textContent = payload.detail || "berpikir";
-          thinking.hidden = false;
-        } else if (payload.phase === "tool") {
-          setPhase("tool");
-          const detail = payload.detail || "";
-          const isResult = /^(exit=|ok |error|stdout|\[)/i.test(detail) || detail.includes("--- stdout ---");
-          if (!isResult) {
-            activeTool = appendBlock(toolCard(payload.tool || "tool", detail, "berjalan…", "running"));
-          } else if (activeTool) {
-            activeTool.querySelector(".tool-status").className = "tool-status";
-            activeTool.querySelector(".tool-body pre").textContent = detail;
-            activeTool = null;
-          } else {
-            appendBlock(toolCard(payload.tool || "tool", "", detail, "done"));
-          }
-          thinkingText.textContent = `menjalankan ${payload.tool || "alat"}`;
-        } else if (payload.phase === "streaming") {
-          if (buffer === "") {
-            thinking.hidden = true;
-            answer.hidden = false;
-          }
-          setPhase("streaming");
-          buffer += payload.text || "";
-          answer.innerHTML = markdown(buffer);
-          const caret = document.createElement("span");
-          caret.className = "caret";
-          (answer.lastElementChild || answer).appendChild(caret);
-          scrollThread();
-        } else if (payload.phase === "done") {
-          if (payload.detail) thinkingText.textContent = payload.detail;
-          if (buffer) {
-            answer.innerHTML = markdown(buffer);
-            thinking.hidden = true;
-            answer.hidden = false;
-          }
-          setPhase("done");
-        } else if (payload.phase === "error") {
-          setPhase("error");
-          thinking.hidden = true;
-          appendBlock(`<div class="notice err">${escapeHtml(payload.detail || "galat")}</div>`);
-        }
-      }
-    }
-  } catch (error) {
-    setPhase("error");
-    thinking.hidden = true;
-    appendBlock(`<div class="notice err">${escapeHtml(error.message)}</div>`);
-  } finally {
-    if (buffer) {
-      answer.innerHTML = markdown(buffer);
-      answer.hidden = false;
-      thinking.hidden = true;
-      S.messages.push({ role: "assistant", content: buffer });
-    }
-    setPhase("idle");
-    // Only the counters are refreshed: re-rendering the thread from the
-    // server would erase the tool cards and any error notice of this turn.
-    try {
-      await loadState();
-      renderHeaderMeta();
-      if (S.panel === "overview") await renderPanel();
-    } catch {
-      /* the turn is over; a refresh failure is not worth a modal */
-    }
-    el.input.focus();
-    if (S.queue.length) {
-      const next = S.queue.shift();
-      renderQueue();
-      send(next);
-    }
-  }
-}
-
-function renderQueue() {
-  const box = $("queue");
-  if (!S.queue.length) {
-    box.hidden = true;
-    box.innerHTML = "";
-    return;
-  }
+function toast(message) {
+  const box = $("toast");
+  box.textContent = message;
   box.hidden = false;
-  box.innerHTML = S.queue
-    .map(
-      (text, index) => `
-      <span class="queue-item">
-        <span>${escapeHtml(text)}</span>
-        <button data-act="unqueue" data-index="${index}" type="button" aria-label="Batalkan antrean">
-          <svg viewBox="0 0 20 20" aria-hidden="true" width="14" height="14"><path d="M5 5l10 10M15 5L5 15" /></svg>
-        </button>
-      </span>`,
-    )
-    .join("");
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => {
+    box.hidden = true;
+  }, 2600);
 }
 
-async function stop() {
-  try {
-    await api("/api/stop", { method: "POST", body: "{}" });
-    toast("Dihentikan.");
-  } catch (error) {
-    toast(error.message);
+/** Session rows carry Unix seconds; ISO strings and millis also arrive. */
+function toDate(value) {
+  if (typeof value === "number") return new Date(value < 1e12 ? value * 1000 : value);
+  const numeric = Number(value);
+  if (String(value).trim() !== "" && !Number.isNaN(numeric)) return toDate(numeric);
+  return new Date(value);
+}
+
+function timeOfDay(value) {
+  const date = toDate(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+}
+
+function dayGroup(value) {
+  const date = toDate(value);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const start = today.getTime();
+  const at = Number.isNaN(date.getTime()) ? Date.now() : date.getTime();
+  if (at >= start) return "Hari ini";
+  if (at >= start - 86400000) return "Kemarin";
+  if (at >= start - 7 * 86400000) return "Minggu ini";
+  return "Lebih lama";
+}
+
+/** The catalogue is `model|provider`; the UI shows both and sends the model. */
+function modelEntries() {
+  const seen = new Map();
+  for (const entry of S.models.models || []) {
+    const [name, provider] = String(entry).split("|");
+    if (!seen.has(name)) seen.set(name, provider || "");
   }
+  return [...seen.entries()].map(([name, provider]) => ({ name, provider }));
 }
 
-// ── sessions ───────────────────────────────────────────────────────────
-
-async function openSession(id) {
-  if (S.phase !== "idle" && S.phase !== "done" && S.phase !== "error") {
-    toast("Hentikan giliran ini dulu.");
-    return;
-  }
-  await api(`/api/sessions/${encodeURIComponent(id)}/activate`, { method: "POST", body: "{}" });
-  closeOverlays();
-  await refreshAll();
+function compact(value) {
+  if (value >= 1000) return `${(value / 1000).toFixed(value >= 10000 ? 0 : 1)}k`;
+  return String(value);
 }
 
-async function newSession() {
-  await api("/api/sessions", { method: "POST", body: "{}" });
-  closeOverlays();
-  await refreshAll();
-  el.input.focus();
-}
-
-async function renameSession() {
-  const current = S.sessions.find((s) => s.id === S.session);
-  const title = prompt("Judul percakapan", current?.title || "");
-  if (title === null) return;
-  await api(`/api/sessions/${encodeURIComponent(S.session)}`, {
-    method: "PATCH",
-    body: JSON.stringify({ title }),
-  });
-  await loadState();
-  renderHeaderMeta();
-  toast("Judul diperbarui.");
-}
-
-async function deleteSession() {
-  const current = S.sessions.find((s) => s.id === S.session);
-  if (!confirm(`Hapus percakapan "${current?.title || S.session}"? Tindakan ini tidak bisa dibatalkan.`)) return;
-  try {
-    await api(`/api/sessions/${encodeURIComponent(S.session)}`, { method: "DELETE" });
-  } catch (error) {
-    toast(error.message);
-    return;
-  }
-  await api("/api/sessions", { method: "POST", body: "{}" });
-  await refreshAll();
-  toast("Percakapan dihapus.");
-}
-
-async function exportSession() {
-  const url = `/api/sessions/${encodeURIComponent(S.session)}/export?format=md`;
-  const response = await fetch(url, { headers: { authorization: `Bearer ${TOKEN}` } });
-  if (!response.ok) {
-    toast("Ekspor gagal.");
-    return;
-  }
-  const blob = await response.blob();
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(blob);
-  link.download = `axo-${S.session}.md`;
-  link.click();
-  URL.revokeObjectURL(link.href);
-}
-
-// ── panels ─────────────────────────────────────────────────────────────
-
-async function renderPanel() {
-  for (const tab of el.tabs.querySelectorAll(".tab")) {
-    tab.classList.toggle("active", tab.dataset.panel === S.panel);
-  }
-  el.panel.innerHTML = `<div class="empty-note">memuat…</div>`;
-  try {
-    if (S.panel === "overview") await renderOverview();
-    if (S.panel === "todos") await renderTodos();
-    if (S.panel === "tools") await renderTools();
-    if (S.panel === "memory") await renderMemory();
-    if (S.panel === "skills") await renderSkills();
-    if (S.panel === "settings") await renderSettings();
-  } catch (error) {
-    el.panel.innerHTML = `<div class="notice err">${escapeHtml(error.message)}</div>`;
-  }
-}
-
-async function renderOverview() {
-  await Promise.all([loadModels(), loadTools()]);
-  const contextPct = S.context.limit ? Math.round((S.context.used / S.context.limit) * 100) : 0;
-  el.panel.innerHTML = `
-    <div class="stat-row">
-      <div class="stat"><b>${formatNumber(S.usage.input)}</b><span>token masuk</span></div>
-      <div class="stat"><b>${formatNumber(S.usage.output)}</b><span>token keluar</span></div>
-      <div class="stat"><b>${contextPct}%</b><span>konteks</span></div>
-    </div>
-
-    <div class="card">
-      <h3 class="card-title">Model</h3>
-      <div class="chips" id="model-chips">
-        <button class="chip${S.model === "auto" ? " active" : ""}" data-act="model" data-model="auto" type="button">Otomatis</button>
-        ${S.models
-          .map((entry) => {
-            const [id, label] = entry.split("|");
-            return `<button class="chip${id === S.model ? " active" : ""}" data-act="model" data-model="${escapeHtml(id)}" type="button">${escapeHtml(label || id)}</button>`;
-          })
-          .join("")}
-      </div>
-      <p class="field-hint">Otomatis memutar katalog saat satu model kena batas laju; memilih satu model mengunci rotasi ke model itu.</p>
-    </div>
-
-    <div class="card">
-      <h3 class="card-title">Sesi</h3>
-      <dl class="kv">
-        <dt>ID</dt><dd class="mono">${escapeHtml(S.session || "-")}</dd>
-        <dt>Model</dt><dd>${escapeHtml(S.model || "-")}</dd>
-        <dt>Provider</dt><dd>${escapeHtml(S.provider || "-")}</dd>
-        <dt>Platform</dt><dd>${escapeHtml(S.platform || "-")}</dd>
-        <dt>Pesan</dt><dd>${S.messages.length}</dd>
-        <dt>Alat</dt><dd>${S.tools.length} terpasang</dd>
-      </dl>
-    </div>
-
-    <div class="card">
-      <h3 class="card-title">Tindakan sesi</h3>
-      <div class="chips">
-        <button class="chip" data-act="rename" type="button">Ganti judul</button>
-        <button class="chip" data-act="export" type="button">Ekspor Markdown</button>
-        <button class="chip" data-act="delete" type="button">Hapus sesi</button>
-      </div>
-    </div>
-
-    <div class="card">
-      <h3 class="card-title">Tempat kerja</h3>
-      <dl class="kv">
-        <dt>Workspace</dt><dd class="mono">${escapeHtml(S.workspace || "-")}</dd>
-        <dt>AXO home</dt><dd class="mono">${escapeHtml(S.home || "-")}</dd>
-      </dl>
-    </div>`;
-}
-
-async function renderTodos() {
-  await loadTodos();
-  el.panel.innerHTML = S.todos.length
-    ? `<div class="list">${S.todos
-        .map(
-          (todo) => `
-          <div class="row${todo.status === "completed" || todo.status === "done" ? " done" : ""}">
-            <div class="row-text">
-              <strong>${escapeHtml(todo.content || todo.title || "")}</strong>
-              <span>${escapeHtml(todo.status || "")}</span>
-            </div>
-          </div>`,
-        )
-        .join("")}</div>`
-    : `<div class="empty-note">Belum ada todo. Agen mengisinya lewat tool <code>todo_list</code> saat tugasnya panjang.</div>`;
-}
-
-async function renderTools() {
-  await loadTools();
-  el.panel.innerHTML = `
-    <div class="card">
-      <h3 class="card-title">Katalog alat <span class="badge">${S.tools.length}</span></h3>
-      <div class="list">
-        ${S.tools
-          .map(
-            (tool) => `
-          <div class="row clickable" data-act="toggle-schema">
-            <div class="row-text">
-              <strong>${escapeHtml(tool.name)}</strong>
-              <span>${escapeHtml((tool.description || "").split("\n")[0])}</span>
-            </div>
-            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5l5 5-5 5" /></svg>
-            <div class="schema" hidden><pre>${escapeHtml(JSON.stringify(tool.parameters || {}, null, 2))}</pre></div>
-          </div>`,
-          )
-          .join("")}
-      </div>
-      <p class="field-hint">Skema ini dikirim apa adanya ke model; mengubahnya berarti mengubah cara agen memanggil alat.</p>
-    </div>`;
-}
-
-async function renderMemory() {
-  await loadMemory();
-  const used = S.memoryTab === "soul" ? S.soul.length : (S.memory[S.memoryTab] || "").length;
-  const limit = S.memoryTab === "soul" ? 8000 : S.memory.limit;
-  el.panel.innerHTML = `
-    <div class="seg" id="memory-seg">
-      <button data-act="memory-tab" data-tab="memory" class="${S.memoryTab === "memory" ? "active" : ""}" type="button">MEMORY.md</button>
-      <button data-act="memory-tab" data-tab="user" class="${S.memoryTab === "user" ? "active" : ""}" type="button">USER.md</button>
-      <button data-act="memory-tab" data-tab="soul" class="${S.memoryTab === "soul" ? "active" : ""}" type="button">SOUL.md</button>
-    </div>
-    <div class="field">
-      <textarea id="memory-body" spellcheck="false">${escapeHtml(S.memoryTab === "soul" ? S.soul : S.memory[S.memoryTab] || "")}</textarea>
-      <p class="field-hint">${used} / ${limit} karakter${S.memoryTab === "soul" ? " · SOUL.md menggantikan baris identitas di system prompt" : " · dibaca ulang setiap giliran"}</p>
-    </div>
-    <button class="btn btn-primary" data-act="save-memory" type="button">Simpan</button>`;
-}
-
-async function renderSkills() {
-  await loadSkills();
-  if (S.skillOpen) {
-    const skill = await api(`/api/skills/${encodeURIComponent(S.skillOpen)}`);
-    el.panel.innerHTML = `
-      <button class="btn btn-ghost" data-act="skill-back" type="button" style="margin-bottom:10px">← Semua skill</button>
-      <div class="card">
-        <h3 class="card-title">${escapeHtml(skill.name)}</h3>
-        <div class="prose" style="font-size:13px">${markdown(skill.body || "")}</div>
-      </div>`;
-    return;
-  }
-  el.panel.innerHTML = S.skills.length
-    ? `<div class="list">${S.skills
-        .map(
-          (skill) => `
-          <button class="row clickable" data-act="skill-open" data-name="${escapeHtml(skill.name)}" type="button">
-            <div class="row-text">
-              <strong>${escapeHtml(skill.name)}</strong>
-              <span>${escapeHtml(skill.description || "tanpa deskripsi")}</span>
-            </div>
-            ${skill.category ? `<span class="badge">${escapeHtml(skill.category)}</span>` : ""}
-          </button>`,
-        )
-        .join("")}</div>`
-    : `<div class="empty-note">Belum ada skill di <code>AXO_HOME/skills</code>. Setiap <code>SKILL.md</code> di sana masuk ke indeks prompt.</div>`;
-}
-
-async function renderSettings() {
-  await loadSettings();
-  const s = S.settings;
-  const v = s.settings;
-  el.panel.innerHTML = `
-    <div class="card">
-      <h3 class="card-title">Perilaku agen</h3>
-      <div class="field">
-        <label for="set-temp">Temperature <span class="badge">${v.temperature.toFixed(2)}</span></label>
-        <input id="set-temp" type="range" min="0" max="1.5" step="0.05" value="${v.temperature}" />
-      </div>
-      <div class="field">
-        <label for="set-iter">Iterasi maksimum per giliran</label>
-        <input id="set-iter" type="number" min="1" max="200" value="${v.max_iterations}" />
-      </div>
-      <div class="field">
-        <label for="set-ctx">Batas konteks (token)</label>
-        <input id="set-ctx" type="number" min="2000" max="2000000" step="1000" value="${v.context_window}" />
-      </div>
-      <div class="field">
-        <label for="set-mem">Budget memori (karakter)</label>
-        <input id="set-mem" type="number" min="200" max="40000" step="100" value="${v.memory_limit}" />
-      </div>
-      <button class="btn btn-primary" data-act="save-settings" type="button">Simpan &amp; terapkan</button>
-      <p class="field-hint">Berlaku langsung untuk giliran berikutnya dan disimpan ke <code>AXO_HOME/config.json</code>.</p>
-    </div>
-
-    <div class="card">
-      <h3 class="card-title">Lingkungan</h3>
-      <dl class="kv">
-        <dt>Workspace</dt><dd class="mono">${escapeHtml(s.workspace)}</dd>
-        <dt>AXO home</dt><dd class="mono">${escapeHtml(s.home)}</dd>
-        <dt>Bind</dt><dd class="mono">${escapeHtml(s.bind)}</dd>
-        <dt>Provider</dt><dd>${escapeHtml(s.provider)}${s.byok ? " · BYOK aktif" : " · katalog gratis"}</dd>
-        <dt>Batas alat</dt><dd>${s.tool_timeout_secs}s per panggilan</dd>
-        <dt>Filter alat</dt><dd>${s.tools_filter ? escapeHtml(s.tools_filter.join(", ")) : "semua"}</dd>
-        <dt>SOUL.md</dt><dd class="mono">${escapeHtml(s.soul_path)}</dd>
-      </dl>
-      <p class="field-hint">Nilai lingkungan dibaca saat start; ubah lewat variabel AXO_* lalu jalankan ulang.</p>
-    </div>`;
-}
-
-async function saveSettings() {
-  const body = {
-    temperature: Number($("set-temp").value),
-    max_iterations: Number($("set-iter").value),
-    context_window: Number($("set-ctx").value),
-    memory_limit: Number($("set-mem").value),
-  };
-  await api("/api/settings", { method: "PUT", body: JSON.stringify(body) });
-  await loadState();
-  await renderSettings();
-  toast("Setelan diterapkan.");
-}
-
-async function saveMemory() {
-  const body = $("memory-body").value;
-  if (S.memoryTab === "soul") {
-    await api("/api/soul", { method: "PUT", body: JSON.stringify({ body }) });
-    S.soul = body;
-  } else {
-    await api("/api/memory", { method: "PUT", body: JSON.stringify({ target: S.memoryTab, body }) });
-    S.memory[S.memoryTab] = body;
-  }
-  toast("Tersimpan.");
-  await renderMemory();
-}
-
-async function selectModel(model) {
-  await api("/api/models", { method: "POST", body: JSON.stringify({ model }) });
-  S.model = model === "auto" ? "auto" : model;
-  el.modelName.textContent = S.model === "auto" ? "otomatis" : S.model;
-  await renderOverview();
-  toast(`Model: ${S.model}`);
-}
-
-// ── theme + overlays ───────────────────────────────────────────────────
+/* --------------------------------------------------------------- theme */
 
 function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
   localStorage.setItem("axo.theme", theme);
+  const icon = theme === "dark" ? "sun" : "moon";
+  for (const id of ["home-theme", "page-theme"]) {
+    const button = $(id);
+    if (button) button.innerHTML = svg(icon);
+  }
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", theme === "dark" ? "#000000" : "#fcfcfc");
 }
 
 function toggleTheme() {
   applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
 }
 
-function closeOverlays() {
-  el.app.classList.remove("rail-open", "inspector-open");
-  el.scrim.hidden = true;
+/* -------------------------------------------------------------- screens */
+
+const TABS = [
+  { id: "chat", icon: "chat", label: "Chat" },
+  { id: "memory", icon: "brain", label: "Memori" },
+  { id: "tools", icon: "tool", label: "Alat" },
+  { id: "todo", icon: "check-square", label: "Todo" },
+  { id: "settings", icon: "sliders", label: "Setelan" },
+];
+
+function buildTabBar() {
+  const bar = $("tabbar");
+  bar.style.setProperty("--tab-count", TABS.length);
+  bar.innerHTML =
+    '<span class="tab-selection" aria-hidden="true"></span>' +
+    TABS.map(
+      (tab) => `
+      <a href="#" role="button" data-tab="${tab.id}" aria-label="${tab.label}">
+        ${svg(tab.icon, "i")}
+        <span class="sr-only">${tab.label}</span>
+      </a>`,
+    ).join("");
+  bar.querySelectorAll("[data-tab]").forEach((link) => {
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+      go(tab0(link.dataset.tab));
+    });
+  });
 }
 
-function openOverlay(which) {
-  el.app.classList.add(which);
-  el.scrim.hidden = false;
+function tab0(id) {
+  return id;
 }
 
-// ── composer helpers ───────────────────────────────────────────────────
-
-function autoGrow() {
-  el.input.style.height = "auto";
-  el.input.style.height = `${Math.min(el.input.scrollHeight, 220)}px`;
+function markTabs(id) {
+  const index = TABS.findIndex((tab) => tab.id === id);
+  const bar = $("tabbar");
+  bar.style.setProperty("--tab-index", index < 0 ? 0 : index);
+  bar.querySelectorAll("[data-tab]").forEach((link) => {
+    if (link.dataset.tab === id) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  });
 }
 
-// ── wiring ─────────────────────────────────────────────────────────────
+function show(screen) {
+  S.screen = screen;
+  $("screen-home").hidden = screen !== "home";
+  $("screen-chat").hidden = screen !== "chat";
+  $("screen-page").hidden = screen !== "page";
+}
 
-document.addEventListener("click", async (event) => {
-  const target = event.target.closest("[data-act]");
-  if (!target) return;
-  const act = target.dataset.act;
-  try {
-    if (act === "open") await openSession(target.dataset.id);
-    if (act === "prompt") {
-      await send(target.dataset.prompt);
-    }
-    if (act === "toggle-tool") {
-      const card = target.closest(".tool");
-      const body = card.querySelector(".tool-body");
-      body.hidden = !body.hidden;
-      card.classList.toggle("open", !body.hidden);
-    }
-    if (act === "toggle-schema") {
-      const schema = target.querySelector(".schema");
-      if (schema) schema.hidden = !schema.hidden;
-    }
-    if (act === "memory-tab") {
-      S.memoryTab = target.dataset.tab;
-      await renderMemory();
-    }
-    if (act === "save-memory") await saveMemory();
-    if (act === "skill-open") {
-      S.skillOpen = target.dataset.name;
-      await renderSkills();
-    }
-    if (act === "skill-back") {
-      S.skillOpen = null;
-      await renderSkills();
-    }
-    if (act === "model") await selectModel(target.dataset.model);
-    if (act === "unqueue") {
-      S.queue.splice(Number(target.dataset.index), 1);
+function go(tab) {
+  if (tab === "chat") {
+    S.page = "chat";
+    markTabs("chat");
+    if (S.session && threadHasContent()) show("chat");
+    else show("home");
+    return;
+  }
+  S.page = tab;
+  markTabs(tab);
+  show("page");
+  renderPage();
+}
+
+function threadHasContent() {
+  return $("thread").childElementCount > 0;
+}
+
+/* ------------------------------------------------------------- composer */
+
+function composerHtml(scope) {
+  const mode = MODES.find((item) => item.id === S.mode) || MODES[0];
+  return `
+    <div class="axo-queue" data-queue hidden></div>
+    <div class="axo-composer">
+      <div class="axo-mode-anchor">
+        <button type="button" class="axo-mode-toggle" data-mode-toggle aria-haspopup="menu" aria-expanded="false">
+          ${svg(mode.icon, "i i--sm")}
+          <span data-mode-label>${mode.label}</span>
+          <svg class="axo-mode-chevron" data-open="false" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>
+        </button>
+        <div class="axo-mode-popover" data-mode-popover role="menu" hidden>
+          <p class="axo-mode-title">Mode jawaban</p>
+          ${MODES.map(
+            (item) => `
+            <button type="button" class="axo-mode-item" data-mode="${item.id}" data-active="${item.id === S.mode}" role="menuitemradio">
+              <span class="axo-mode-icon">${svg(item.icon, "i i--sm")}</span>
+              <span class="axo-mode-copy"><strong>${item.label}</strong><small>${item.hint}</small></span>
+            </button>`,
+          ).join("")}
+        </div>
+      </div>
+      <div class="axo-composer-line">
+        <div class="axo-composer-field">
+          <textarea data-input rows="1" placeholder="Tanya apa saja, atau minta satu tugas…"></textarea>
+        </div>
+        <div class="axo-composer-actions">
+          <button type="button" class="axo-send" data-send aria-label="Kirim">${svg("arrow-up", "i i--sm")}</button>
+        </div>
+      </div>
+    </div>
+    <div class="composer-meta">
+      <span data-phase>siap</span>
+      <span data-usage>0 masuk · 0 keluar</span>
+      <span class="context-meter" title="Konteks"><i data-context></i></span>
+    </div>`;
+}
+
+function buildComposers() {
+  for (const dock of document.querySelectorAll("[data-dock]")) {
+    dock.innerHTML = composerHtml(dock.dataset.dock);
+    const scope = dock;
+    const input = scope.querySelector("[data-input]");
+    const send = scope.querySelector("[data-send]");
+    const toggle = scope.querySelector("[data-mode-toggle]");
+    const popover = scope.querySelector("[data-mode-popover]");
+
+    input.addEventListener("input", () => autoGrow(input));
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.shiftKey) {
+        event.preventDefault();
+        submit(scope);
+      }
+    });
+    send.addEventListener("click", () => {
+      if (S.phase === "thinking" || S.phase === "streaming" || S.phase === "tool") stopTurn();
+      else submit(scope);
+    });
+    toggle.addEventListener("click", () => {
+      const open = popover.hidden;
+      popover.hidden = !open;
+      toggle.setAttribute("aria-expanded", String(open));
+      toggle.querySelector(".axo-mode-chevron").dataset.open = String(open);
+    });
+    popover.querySelectorAll("[data-mode]").forEach((item) => {
+      item.addEventListener("click", () => {
+        S.mode = item.dataset.mode;
+        popover.hidden = true;
+        toggle.setAttribute("aria-expanded", "false");
+        toggle.querySelector(".axo-mode-chevron").dataset.open = "false";
+        refreshComposerModes();
+      });
+    });
+    scope.addEventListener("click", (event) => {
+      if (!popover.hidden && !scope.querySelector(".axo-mode-anchor").contains(event.target)) {
+        popover.hidden = true;
+        toggle.setAttribute("aria-expanded", "false");
+      }
+    });
+    scope.querySelector("[data-queue]").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-unqueue]");
+      if (!button) return;
+      S.queue.splice(Number(button.dataset.unqueue), 1);
       renderQueue();
+    });
+  }
+  refreshComposerModes();
+}
+
+function refreshComposerModes() {
+  const mode = MODES.find((item) => item.id === S.mode) || MODES[0];
+  for (const dock of document.querySelectorAll("[data-dock]")) {
+    const toggle = dock.querySelector("[data-mode-toggle]");
+    if (toggle) {
+      toggle.querySelector("[data-mode-label]").textContent = mode.label;
+      toggle.querySelector("svg.i").outerHTML = svg(mode.icon, "i i--sm");
     }
-    if (act === "rename") await renameSession();
-    if (act === "export") await exportSession();
-    if (act === "delete") await deleteSession();
-    if (act === "save-settings") await saveSettings();
+    dock.querySelectorAll("[data-mode]").forEach((item) => {
+      item.dataset.active = String(item.dataset.mode === S.mode);
+    });
+  }
+}
+
+function autoGrow(input) {
+  input.style.height = "auto";
+  input.style.height = `${Math.min(input.scrollHeight, 132)}px`;
+}
+
+function applyMode(message) {
+  const mode = MODES.find((item) => item.id === S.mode) || MODES[0];
+  const trimmed = message.trim();
+  if (!mode.instruction || !trimmed || trimmed.startsWith("/")) return message;
+  return `${message}\n\n${mode.instruction}`;
+}
+
+function submit(scope) {
+  const input = scope.querySelector("[data-input]");
+  const message = input.value.trim();
+  if (!message) return;
+  input.value = "";
+  autoGrow(input);
+  if (S.phase !== "idle" && S.phase !== "done" && S.phase !== "error") {
+    S.queue.push(message);
+    renderQueue();
+    toast("Diantrekan; dikirim setelah giliran ini selesai.");
+    return;
+  }
+  sendTurn(message);
+}
+
+/* ---------------------------------------------------------------- turns */
+
+function setPhase(phase) {
+  S.phase = phase;
+  const label = PHASE_TEXT[phase] || phase;
+  for (const node of document.querySelectorAll("[data-phase]")) node.textContent = label;
+  const status = $("home-status");
+  if (status) status.innerHTML = `<span class="axo-companion-dot"></span><strong>${label}</strong>`;
+  const pill = $("chat-phase");
+  if (pill) pill.textContent = phase === "idle" || phase === "done" ? sessionTitle() : label;
+  for (const avatar of document.querySelectorAll(".companion-avatar")) {
+    avatar.classList.toggle("working", phase === "thinking" || phase === "streaming" || phase === "tool");
+    avatar.classList.toggle("alive", phase === "idle" || phase === "done");
+  }
+  const send = document.querySelector(`[data-dock="chat"] [data-send]`);
+  for (const dock of document.querySelectorAll("[data-dock]")) {
+    const button = dock.querySelector("[data-send]");
+    if (!button) continue;
+    const running = phase === "thinking" || phase === "streaming" || phase === "tool";
+    button.dataset.mode = running ? "stop" : "send";
+    button.innerHTML = svg(running ? "stop" : "arrow-up", "i i--sm");
+    button.setAttribute("aria-label", running ? "Hentikan" : "Kirim");
+  }
+  if (send) send.dataset.busy = String(phase !== "idle");
+}
+
+function sessionTitle() {
+  const found = S.sessions.find((item) => item.id === S.session);
+  return (found && found.title) || "Percakapan";
+}
+
+function renderQueue() {
+  for (const dock of document.querySelectorAll("[data-dock]")) {
+    const box = dock.querySelector("[data-queue]");
+    if (!box) continue;
+    box.hidden = S.queue.length === 0;
+    box.innerHTML = S.queue
+      .map(
+        (text, index) => `
+        <span class="queue-item">
+          <span>${escapeHtml(text)}</span>
+          <button type="button" data-unqueue="${index}" aria-label="Batalkan antrean">${svg("x", "i i--sm")}</button>
+        </span>`,
+      )
+      .join("");
+  }
+}
+
+async function ensureSession() {
+  const hasMessages = $("thread").childElementCount > 0;
+  if (S.session && !hasMessages) return S.session;
+  if (!S.session) return S.session;
+  const created = await json("/api/sessions", { method: "POST", body: "{}" });
+  S.session = created.session;
+  $("thread").innerHTML = "";
+  await loadSessions();
+  return S.session;
+}
+
+async function sendTurn(rawMessage) {
+  const message = applyMode(rawMessage);
+  const session = await ensureSession();
+  if (!session) {
+    toast("Sesi belum siap.");
+    return;
+  }
+  go("chat");
+  show("chat");
+  appendUser(rawMessage);
+  const answer = appendAssistant();
+  setPhase("thinking");
+  scrollThread();
+
+  let buffer = "";
+  let openTool = null;
+  try {
+    const response = await api("/api/chat", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ message }),
+    });
+    if (!response.ok || !response.body) throw new Error(await response.text());
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let pending = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      pending += decoder.decode(value, { stream: true });
+      const chunks = pending.split("\n\n");
+      pending = chunks.pop() || "";
+      for (const chunk of chunks) {
+        const line = chunk.split("\n").find((item) => item.startsWith("data:"));
+        if (!line) continue;
+        let event;
+        try {
+          event = JSON.parse(line.slice(5).trim());
+        } catch {
+          continue;
+        }
+        if (event.phase === "streaming") {
+          setPhase("streaming");
+          buffer += event.text || "";
+          answer.innerHTML = markdown(buffer);
+          const caret = document.createElement("span");
+          caret.className = "caret";
+          (answer.lastElementChild || answer).appendChild(caret);
+          scrollThread();
+        } else if (event.phase === "thinking") {
+          setPhase("thinking");
+        } else if (event.phase === "tool") {
+          setPhase("tool");
+          openTool = pushToolCall(event, openTool, answer);
+          scrollThread();
+        } else if (event.phase === "error") {
+          throw new Error(event.detail || "giliran gagal");
+        } else if (event.phase === "done") {
+          if (event.detail && event.detail !== "cancelled") toast(event.detail);
+        }
+      }
+    }
+    answer.innerHTML = markdown(buffer) || `<p class="hint">(tidak ada jawaban)</p>`;
+    if (buffer.includes("dibatalkan")) toast("Giliran dihentikan.");
   } catch (error) {
-    toast(error.message);
+    answer.innerHTML = "";
+    const box = document.createElement("div");
+    box.className = "thread-error";
+    box.textContent = String(error.message || error);
+    answer.replaceWith(box);
+  } finally {
+    setPhase("idle");
+    await Promise.all([refreshState(), loadMessages()]);
+    if (S.queue.length) {
+      const next = S.queue.shift();
+      renderQueue();
+      sendTurn(next);
+    }
   }
-});
+}
 
-el.send.addEventListener("click", () => send());
-el.stop.addEventListener("click", () => stop());
+function pushToolCall(event, open, answer) {
+  const name = event.tool || "tool";
+  const detail = event.detail || "";
+  if (open && open.dataset.state === "running" && open.dataset.name === name) {
+    open.dataset.state = /exit=[1-9]|error|failed|gagal/i.test(detail) ? "failed" : "done";
+    open.querySelector(".tool-output").textContent = detail;
+    return null;
+  }
+  const card = document.createElement("div");
+  card.className = "tool-card";
+  card.dataset.state = "running";
+  card.dataset.name = name;
+  card.innerHTML = `
+    <button type="button" class="tool-card-head">
+      <span class="tool-dot"></span>
+      <span class="tool-name">${escapeHtml(name)}</span>
+      <span class="tool-args">${escapeHtml(detail)}</span>
+      <span class="tool-chevron">${svg("chevron-right", "i i--sm")}</span>
+    </button>
+    <pre class="tool-output" hidden></pre>`;
+  card.querySelector(".tool-card-head").addEventListener("click", () => {
+    const output = card.querySelector(".tool-output");
+    output.hidden = !output.hidden;
+    card.dataset.open = String(!output.hidden);
+  });
+  const row = document.createElement("div");
+  row.className = "thread-row thread-row--agent";
+  row.appendChild(card);
+  const thread = $("thread");
+  if (answer && answer.parentElement === thread) thread.insertBefore(row, answer.parentElement);
+  else thread.appendChild(row);
+  return card;
+}
 
-el.input.addEventListener("keydown", (event) => {
-  if (event.key === "Enter" && !event.shiftKey) {
+function appendUser(text) {
+  const row = document.createElement("div");
+  row.className = "thread-row thread-row--user";
+  const bubble = document.createElement("div");
+  bubble.className = "axo-bubble-user thread-text";
+  bubble.textContent = text;
+  row.appendChild(bubble);
+  $("thread").appendChild(row);
+  return bubble;
+}
+
+function appendAssistant() {
+  const row = document.createElement("div");
+  row.className = "thread-row thread-row--agent";
+  const bubble = document.createElement("div");
+  bubble.className = "axo-bubble-assistant thread-text";
+  row.appendChild(bubble);
+  $("thread").appendChild(row);
+  return bubble;
+}
+
+function appendNotice(text) {
+  const row = document.createElement("div");
+  row.className = "thread-row thread-row--notice";
+  const box = document.createElement("div");
+  box.className = "thread-notice";
+  box.textContent = text;
+  row.appendChild(box);
+  $("thread").appendChild(row);
+}
+
+function scrollThread() {
+  const thread = $("thread");
+  thread.scrollTop = thread.scrollHeight;
+}
+
+async function stopTurn() {
+  try {
+    await api("/api/stop", { method: "POST" });
+    toast("Menghentikan…");
+  } catch (error) {
+    toast(String(error.message || error));
+  }
+}
+
+/* ------------------------------------------------------------- messages */
+
+async function loadMessages() {
+  const data = await json("/api/messages");
+  const thread = $("thread");
+  thread.innerHTML = "";
+  let lastAssistant = null;
+  for (const message of data.messages || []) {
+    if (message.role === "user") {
+      appendUser(stripMode(message.content));
+    } else if (message.role === "assistant") {
+      const bubble = appendAssistant();
+      bubble.innerHTML = markdown(message.content);
+      lastAssistant = bubble;
+    } else if (message.role === "tool") {
+      const row = document.createElement("div");
+      row.className = "thread-row thread-row--agent";
+      row.innerHTML = `
+        <div class="tool-card" data-state="done">
+          <button type="button" class="tool-card-head">
+            <span class="tool-dot"></span>
+            <span class="tool-name">${escapeHtml(message.name || "tool")}</span>
+            <span class="tool-args">${escapeHtml((message.content || "").split("\n")[0])}</span>
+            <span class="tool-chevron">${svg("chevron-right", "i i--sm")}</span>
+          </button>
+          <pre class="tool-output" hidden>${escapeHtml(message.content || "")}</pre>
+        </div>`;
+      row.querySelector(".tool-card-head").addEventListener("click", () => {
+        const output = row.querySelector(".tool-output");
+        output.hidden = !output.hidden;
+        row.querySelector(".tool-card").dataset.open = String(!output.hidden);
+      });
+      thread.appendChild(row);
+    }
+  }
+  if (!thread.childElementCount) {
+    appendNotice("Belum ada pesan di percakapan ini.");
+  }
+  scrollThread();
+  requestAnimationFrame(scrollThread);
+  return lastAssistant;
+}
+
+function stripMode(text) {
+  let value = String(text || "");
+  for (const mode of MODES) {
+    if (!mode.instruction) continue;
+    const suffix = `\n\n${mode.instruction}`;
+    if (value.endsWith(suffix)) value = value.slice(0, -suffix.length);
+  }
+  return value;
+}
+
+/* ------------------------------------------------------------- sessions */
+
+async function loadSessions() {
+  const data = await json("/api/state");
+  S.sessions = data.sessions || [];
+  S.session = data.session || S.session;
+  S.usage = data.usage || S.usage;
+  S.context = data.context || S.context;
+  renderDrawer();
+  renderMeta();
+  return data;
+}
+
+async function refreshState() {
+  try {
+    await loadSessions();
+  } catch (error) {
+    toast(String(error.message || error));
+  }
+}
+
+function renderMeta() {
+  const usage = `${compact(S.usage.input || 0)} masuk · ${compact(S.usage.output || 0)} keluar`;
+  for (const node of document.querySelectorAll("[data-usage]")) node.textContent = usage;
+  const used = S.context.used || 0;
+  const limit = S.context.limit || 128000;
+  const percent = Math.min(100, Math.round((used / limit) * 100));
+  for (const bar of document.querySelectorAll("[data-context]")) bar.style.width = `${percent}%`;
+  const pill = $("chat-phase");
+  if (pill && (S.phase === "idle" || S.phase === "done")) pill.textContent = sessionTitle();
+}
+
+function renderDrawer() {
+  const query = ($("drawer-search").value || "").trim().toLowerCase();
+  const list = $("drawer-list");
+  const groups = new Map();
+  for (const session of S.sessions) {
+    const title = session.title || "Tanpa judul";
+    if (query && !title.toLowerCase().includes(query)) continue;
+    const key = dayGroup(session.updated_at || session.created_at);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(session);
+  }
+  if (!groups.size) {
+    list.innerHTML = `<p class="drawer-empty">${query ? "Tidak ada percakapan yang cocok." : "Belum ada percakapan."}</p>`;
+  } else {
+    list.innerHTML = [...groups.entries()]
+      .map(
+        ([label, items]) => `
+        <section>
+          <p class="axo-drawer-group-label">${label}</p>
+          ${items
+            .map(
+              (session) => `
+            <div class="axo-drawer-row">
+              <button type="button" class="axo-drawer-item" data-session="${escapeHtml(session.id)}" data-active="${session.id === S.session}">
+                <strong>${escapeHtml(session.title || "Tanpa judul")}</strong>
+                <small>${timeOfDay(session.updated_at || session.created_at)} · ${session.messages || 0} pesan</small>
+              </button>
+              <button type="button" class="axo-drawer-more" data-more="${escapeHtml(session.id)}" aria-label="Aksi percakapan">
+                ${svg("more", "i i--sm")}
+              </button>
+            </div>`,
+            )
+            .join("")}
+        </section>`,
+      )
+      .join("");
+    list.querySelectorAll("[data-session]").forEach((button) => {
+      button.addEventListener("click", () => openSession(button.dataset.session));
+    });
+    list.querySelectorAll("[data-more]").forEach((button) => {
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const session = S.sessions.find((item) => item.id === button.dataset.more);
+        openSessionSheet(session);
+      });
+    });
+  }
+  $("drawer-footer").textContent = `${S.sessions.length} percakapan · tersimpan di ${S.env.home || "AXO_HOME"}`;
+}
+
+async function openSession(id) {
+  try {
+    await json(`/api/sessions/${encodeURIComponent(id)}/activate`, { method: "POST" });
+    S.session = id;
+    closeDrawer();
+    await loadMessages();
+    show("chat");
+    markTabs("chat");
+    renderMeta();
+    renderDrawer();
+  } catch (error) {
+    toast(String(error.message || error));
+  }
+}
+
+async function newSession() {
+  try {
+    const data = await json("/api/sessions", { method: "POST", body: "{}" });
+    S.session = data.session;
+    $("thread").innerHTML = "";
+    closeDrawer();
+    show("home");
+    markTabs("chat");
+    await loadSessions();
+    toast("Percakapan baru siap.");
+  } catch (error) {
+    toast(String(error.message || error));
+  }
+}
+
+/* ---------------------------------------------------------------- pages */
+
+async function renderPage() {
+  const body = $("page-body");
+  body.innerHTML = `<p class="hint">Memuat…</p>`;
+  try {
+    if (S.page === "memory") await renderMemory(body);
+    else if (S.page === "tools") await renderTools(body);
+    else if (S.page === "todo") await renderTodo(body);
+    else if (S.page === "settings") await renderSettings(body);
+  } catch (error) {
+    body.innerHTML = `<div class="thread-error">${escapeHtml(error.message || error)}</div>`;
+  }
+}
+
+async function renderMemory(body) {
+  const data = await json("/api/memory");
+  const soul = await json("/api/soul");
+  S.memory = { memory: data.memory || "", user: data.user || "", soul: soul.body || "", limit: data.limit || 4000 };
+  const tab = S.memoryTab;
+  const value = tab === "soul" ? S.memory.soul : tab === "user" ? S.memory.user : S.memory.memory;
+  body.innerHTML = `
+    <div class="page-head">
+      <h1 class="axo-page-title">Memori</h1>
+      <p class="axo-page-sub">Dibaca setiap giliran. Yang tersimpan di sini tidak pernah dipotong demi token.</p>
+    </div>
+    <div class="page-card">
+      <div class="segmented">
+        <button type="button" data-memtab="memory" data-active="${tab === "memory"}">MEMORY.md</button>
+        <button type="button" data-memtab="user" data-active="${tab === "user"}">USER.md</button>
+        <button type="button" data-memtab="soul" data-active="${tab === "soul"}">SOUL.md</button>
+      </div>
+      <label class="field">
+        <textarea id="memory-text" spellcheck="false">${escapeHtml(value)}</textarea>
+      </label>
+      <p class="hint" id="memory-budget">${value.length} / ${S.memory.limit} karakter${
+        tab === "soul" ? " · dibatasi 8000" : ""
+      }</p>
+      <div class="page-actions" style="margin-top:10px">
+        <button type="button" class="page-button page-button--primary" id="memory-save">Simpan</button>
+      </div>
+    </div>
+    <div class="page-card page-card--quiet">
+      <h2>Berkas</h2>
+      <div class="page-row"><span>MEMORY.md</span><span>${escapeHtml(S.env.home || "")}/MEMORY.md</span></div>
+      <div class="page-row"><span>USER.md</span><span>${escapeHtml(S.env.home || "")}/USER.md</span></div>
+      <div class="page-row"><span>SOUL.md</span><span>${escapeHtml(S.env.home || "")}/SOUL.md</span></div>
+    </div>`;
+
+  const text = $("memory-text");
+  text.addEventListener("input", () => {
+    $("memory-budget").textContent = `${text.value.length} / ${S.memory.limit} karakter${tab === "soul" ? " · dibatasi 8000" : ""}`;
+  });
+  body.querySelectorAll("[data-memtab]").forEach((button) => {
+    button.addEventListener("click", () => {
+      S.memoryTab = button.dataset.memtab;
+      renderPage();
+    });
+  });
+  $("memory-save").addEventListener("click", async () => {
+    try {
+      if (tab === "soul") {
+        await json("/api/soul", { method: "PUT", body: JSON.stringify({ body: text.value }) });
+      } else {
+        await json("/api/memory", {
+          method: "PUT",
+          body: JSON.stringify({ target: tab, body: text.value }),
+        });
+      }
+      toast("Tersimpan.");
+    } catch (error) {
+      toast(String(error.message || error));
+    }
+  });
+}
+
+async function renderTools(body) {
+  const [tools, models, skills] = await Promise.all([
+    json("/api/tools"),
+    json("/api/models"),
+    json("/api/skills"),
+  ]);
+  S.tools = tools.tools || [];
+  S.models = models;
+  S.skills = skills.skills || [];
+  const list = modelEntries();
+
+  body.innerHTML = `
+    <div class="page-head">
+      <h1 class="axo-page-title">Alat &amp; model</h1>
+      <p class="axo-page-sub">Katalog alat yang dikirim ke model, dan model yang sedang dipakai.</p>
+    </div>
+
+    <div class="page-card">
+      <h2>Pemakaian</h2>
+      <div class="page-stats">
+        <div class="page-stat"><strong>${compact(S.usage.input || 0)}</strong><small>token masuk</small></div>
+        <div class="page-stat"><strong>${compact(S.usage.output || 0)}</strong><small>token keluar</small></div>
+        <div class="page-stat"><strong>${Math.min(100, Math.round(((S.context.used || 0) / (S.context.limit || 128000)) * 100))}%</strong><small>konteks</small></div>
+      </div>
+    </div>
+
+    <div class="page-card">
+      <h2>Model</h2>
+      <div class="chip-row">
+        <button type="button" class="chip" data-model="auto" data-active="${!list.some(
+          (entry) => entry.name === S.models.current,
+        )}">Otomatis</button>
+        ${list
+          .map(
+            (entry) =>
+              `<button type="button" class="chip" data-model="${escapeHtml(entry.name)}" data-active="${
+                entry.name === S.models.current
+              }" title="${escapeHtml(entry.provider)}">${escapeHtml(entry.name)}</button>`,
+          )
+          .join("")}
+      </div>
+      <p class="hint" style="margin-top:8px">${
+        S.models.byok
+          ? "BYOK aktif: endpoint dan kunci dari lingkungan."
+          : "Rotasi katalog gratis; memilih satu model mengunci rotasi ke model itu."
+      }</p>
+    </div>
+
+    <div class="page-card">
+      <h2>Alat (${S.tools.length})</h2>
+      ${S.tools
+        .map(
+          (tool) => `
+        <div class="list-item" data-tool="${escapeHtml(tool.name)}">
+          <span style="flex:1 1 auto;min-width:0">
+            <strong>${escapeHtml(tool.name)}</strong>
+            <small>${escapeHtml((tool.description || "").split("\n")[0])}</small>
+          </span>
+          <span class="i">${svg("chevron-right", "i i--sm")}</span>
+        </div>
+        <pre class="tool-schema" data-schema="${escapeHtml(tool.name)}" hidden>${escapeHtml(
+          JSON.stringify(tool.parameters || {}, null, 2),
+        )}</pre>`,
+        )
+        .join("")}
+    </div>
+
+    <div class="page-card">
+      <h2>Skill (${S.skills.length})</h2>
+      ${
+        S.skills.length
+          ? S.skills
+              .map(
+                (skill) => `
+        <button type="button" class="list-item" data-skill="${escapeHtml(skill.name)}">
+          <span style="flex:1 1 auto;min-width:0">
+            <strong>${escapeHtml(skill.name)}</strong>
+            <small>${escapeHtml(skill.description || "")}</small>
+          </span>
+          <span class="i">${svg("chevron-right", "i i--sm")}</span>
+        </button>`,
+              )
+              .join("")
+          : `<p class="list-empty">Belum ada skill di ${escapeHtml(skills.dir || "AXO_HOME/skills")}.</p>`
+      }
+    </div>`;
+
+  body.querySelectorAll("[data-model]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      try {
+        await json("/api/models", {
+          method: "POST",
+          body: JSON.stringify({ model: button.dataset.model }),
+        });
+        toast(button.dataset.model === "auto" ? "Rotasi otomatis." : `Model dikunci: ${button.dataset.model}`);
+        await loadSessions();
+        renderPage();
+      } catch (error) {
+        toast(String(error.message || error));
+      }
+    });
+  });
+  body.querySelectorAll("[data-tool]").forEach((row) => {
+    row.addEventListener("click", () => {
+      const schema = body.querySelector(`[data-schema="${row.dataset.tool}"]`);
+      if (schema) schema.hidden = !schema.hidden;
+    });
+  });
+  body.querySelectorAll("[data-skill]").forEach((row) => {
+    row.addEventListener("click", () => openSkill(row.dataset.skill));
+  });
+}
+
+async function openSkill(name) {
+  try {
+    const data = await json(`/api/skills/${encodeURIComponent(name)}`);
+    openSheet(`
+      <p class="sheet-title">${escapeHtml(name)}</p>
+      <pre class="tool-schema" style="max-height:52vh">${escapeHtml(data.body || "")}</pre>
+      <div class="axo-sheet-row"><button type="button" class="axo-sheet-button" data-close> Tutup</button></div>`);
+  } catch (error) {
+    toast(String(error.message || error));
+  }
+}
+
+async function renderTodo(body) {
+  const data = await json("/api/todos");
+  const todos = Array.isArray(data.todos) ? data.todos : [];
+  S.todos = todos;
+  body.innerHTML = `
+    <div class="page-head">
+      <h1 class="axo-page-title">Todo</h1>
+      <p class="axo-page-sub">Daftar kerja sesi ini, ditulis oleh alat <code>todo_list</code>.</p>
+    </div>
+    <div class="page-card">
+      ${
+        todos.length
+          ? todos
+              .map((todo) => {
+                const done = todo.status === "completed" || todo.done === true;
+                return `<div class="list-item">
+                  <span class="i">${svg(done ? "check-square" : "chevron-right", "i i--sm")}</span>
+                  <span style="flex:1 1 auto;min-width:0"><strong>${escapeHtml(todo.content || todo.title || "")}</strong>
+                  <small>${escapeHtml(todo.status || (done ? "completed" : "pending"))}</small></span>
+                </div>`;
+              })
+              .join("")
+          : `<p class="list-empty">Belum ada todo. Minta agen menyusun rencana, nanti daftarnya muncul di sini.</p>`
+      }
+    </div>
+    <div class="page-card page-card--quiet">
+      <h2>Sesi</h2>
+      <div class="page-row"><span>ID</span><span>${escapeHtml(S.session)}</span></div>
+      <div class="page-row"><span>Judul</span><span>${escapeHtml(sessionTitle())}</span></div>
+    </div>`;
+}
+
+async function renderSettings(body) {
+  const data = await json("/api/settings");
+  S.settings = data.settings || {};
+  S.env = { home: data.home, workspace: data.workspace, bind: data.bind };
+  const settings = S.settings;
+  body.innerHTML = `
+    <div class="page-head">
+      <h1 class="axo-page-title">Setelan</h1>
+      <p class="axo-page-sub">Berlaku langsung untuk giliran berikutnya dan disimpan ke AXO_HOME/config.json.</p>
+    </div>
+    <div class="page-card">
+      <h2>Perilaku agen</h2>
+      <label class="field"><span>Temperature</span><input type="number" id="set-temperature" min="0" max="2" step="0.05" value="${Number(settings.temperature).toFixed(2)}" /></label>
+      <label class="field"><span>Iterasi maksimum per giliran</span><input type="number" id="set-iterations" min="1" max="200" step="1" value="${settings.max_iterations}" /></label>
+      <label class="field"><span>Batas konteks (token)</span><input type="number" id="set-context" min="2000" max="2000000" step="1000" value="${settings.context_window}" /></label>
+      <label class="field"><span>Budget memori (karakter)</span><input type="number" id="set-memory" min="200" max="40000" step="100" value="${settings.memory_limit}" /></label>
+      <button type="button" class="page-button page-button--primary" id="settings-save">Simpan &amp; terapkan</button>
+    </div>
+    <div class="page-card">
+      <h2>Percakapan</h2>
+      <div class="page-actions">
+        <button type="button" class="page-button" id="session-export">${svg("download", "i i--sm")} Ekspor Markdown</button>
+        <button type="button" class="page-button page-button--danger" id="session-delete">${svg("trash", "i i--sm")} Hapus sesi</button>
+      </div>
+    </div>
+    <div class="page-card">
+      <h2>Tampilan</h2>
+      <div class="page-actions">
+        <button type="button" class="page-button" id="theme-toggle">${svg("moon", "i i--sm")} Ganti tema</button>
+      </div>
+    </div>
+    <div class="page-card page-card--quiet">
+      <h2>Lingkungan</h2>
+      <div class="page-row"><span>Workspace</span><span>${escapeHtml(data.workspace || "")}</span></div>
+      <div class="page-row"><span>AXO home</span><span>${escapeHtml(data.home || "")}</span></div>
+      <div class="page-row"><span>Bind</span><span>${escapeHtml(data.bind || "")}</span></div>
+      <div class="page-row"><span>Provider</span><span>${escapeHtml(data.provider || "")}</span></div>
+      <div class="page-row"><span>Model</span><span>${escapeHtml(data.model || "")}</span></div>
+      <div class="page-row"><span>BYOK</span><span>${data.byok ? "aktif" : "tidak"}</span></div>
+      <div class="page-row"><span>Batas alat</span><span>${data.tool_timeout || 600}s</span></div>
+      <div class="page-row"><span>Filter alat</span><span>${escapeHtml(data.tool_filter || "semua")}</span></div>
+    </div>`;
+
+  $("settings-save").addEventListener("click", async () => {
+    try {
+      const payload = {
+        temperature: Number($("set-temperature").value),
+        max_iterations: Number($("set-iterations").value),
+        context_window: Number($("set-context").value),
+        memory_limit: Number($("set-memory").value),
+      };
+      await json("/api/settings", { method: "PUT", body: JSON.stringify(payload) });
+      toast("Setelan diterapkan.");
+      await loadSessions();
+    } catch (error) {
+      toast(String(error.message || error));
+    }
+  });
+  $("theme-toggle").addEventListener("click", toggleTheme);
+  $("session-export").addEventListener("click", exportSession);
+  $("session-delete").addEventListener("click", () => {
+    const session = S.sessions.find((item) => item.id === S.session);
+    openSessionSheet(session, "delete");
+  });
+}
+
+async function exportSession() {
+  try {
+    const response = await api(`/api/sessions/${encodeURIComponent(S.session)}/export?format=md`);
+    const text = await response.text();
+    const blob = new Blob([text], { type: "text/markdown" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${S.session}.md`;
+    link.click();
+    URL.revokeObjectURL(url);
+    toast("Transkrip diekspor.");
+  } catch (error) {
+    toast(String(error.message || error));
+  }
+}
+
+/* --------------------------------------------------------------- sheets */
+
+function openSheet(html) {
+  $("sheet-body").innerHTML = html;
+  $("sheet").hidden = false;
+  $("sheet-body").querySelectorAll("[data-close]").forEach((button) => {
+    button.addEventListener("click", closeSheet);
+  });
+}
+
+function closeSheet() {
+  $("sheet").hidden = true;
+  $("sheet-body").innerHTML = "";
+}
+
+function openSessionSheet(session, mode = "menu") {
+  if (!session) return;
+  const title = session.title || "Tanpa judul";
+  if (mode === "menu") {
+    openSheet(`
+      <p class="sheet-title">${escapeHtml(title)}</p>
+      <button type="button" class="axo-sheet-action" data-act="rename">${svg("pencil", "i i--sm")} Ganti judul</button>
+      <button type="button" class="axo-sheet-action" data-act="export">${svg("download", "i i--sm")} Ekspor Markdown</button>
+      <button type="button" class="axo-sheet-action axo-sheet-action--danger" data-act="delete">${svg("trash", "i i--sm")} Hapus percakapan</button>
+      <button type="button" class="axo-sheet-action axo-sheet-action--muted" data-close>Batal</button>`);
+    $("sheet-body").querySelector('[data-act="rename"]').addEventListener("click", () => renameSheet(session));
+    $("sheet-body").querySelector('[data-act="export"]').addEventListener("click", async () => {
+      try {
+        const response = await api(`/api/sessions/${encodeURIComponent(session.id)}/export?format=md`);
+        const text = await response.text();
+        const blob = new Blob([text], { type: "text/markdown" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `${session.id}.md`;
+        link.click();
+        URL.revokeObjectURL(url);
+        closeSheet();
+        toast("Transkrip diekspor.");
+      } catch (error) {
+        toast(String(error.message || error));
+      }
+    });
+    $("sheet-body").querySelector('[data-act="delete"]').addEventListener("click", () => openSessionSheet(session, "delete"));
+    return;
+  }
+  if (mode === "delete") {
+    openSheet(`
+      <p class="sheet-title">Hapus percakapan?</p>
+      <p class="sheet-hint">Transkrip "${escapeHtml(title)}" dihapus dari SQLite. Tindakan ini tidak bisa dibatalkan.</p>
+      <div class="axo-sheet-row">
+        <button type="button" class="axo-sheet-button" data-close>Batal</button>
+        <button type="button" class="axo-sheet-button axo-sheet-button--danger" data-confirm>Hapus</button>
+      </div>`);
+    $("sheet-body").querySelector("[data-confirm]").addEventListener("click", async () => {
+      try {
+        await json(`/api/sessions/${encodeURIComponent(session.id)}`, { method: "DELETE" });
+        closeSheet();
+        if (session.id === S.session) {
+          $("thread").innerHTML = "";
+          show("home");
+        }
+        await loadSessions();
+        toast("Percakapan dihapus.");
+      } catch (error) {
+        toast(String(error.message || error));
+      }
+    });
+  }
+}
+
+function renameSheet(session) {
+  openSheet(`
+    <form class="axo-sheet-form" id="rename-form">
+      <label class="axo-sheet-label" for="rename-input">Judul percakapan</label>
+      <input id="rename-input" class="axo-sheet-input" value="${escapeHtml(session.title || "")}" />
+      <div class="axo-sheet-row">
+        <button type="button" class="axo-sheet-button" data-close>Batal</button>
+        <button type="submit" class="axo-sheet-button axo-sheet-button--primary">Simpan</button>
+      </div>
+    </form>`);
+  $("rename-form").addEventListener("submit", async (event) => {
     event.preventDefault();
-    send();
-  }
-});
-el.input.addEventListener("input", autoGrow);
+    const title = $("rename-input").value.trim();
+    if (!title) return;
+    try {
+      await json(`/api/sessions/${encodeURIComponent(session.id)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ title }),
+      });
+      closeSheet();
+      await loadSessions();
+      renderMeta();
+      toast("Judul disimpan.");
+    } catch (error) {
+      toast(String(error.message || error));
+    }
+  });
+}
 
-$("new-session").addEventListener("click", () => newSession());
-$("rename-session").addEventListener("click", () => renameSession());
-$("delete-session").addEventListener("click", () => deleteSession());
-$("export-session").addEventListener("click", () => exportSession());
-$("theme-toggle").addEventListener("click", toggleTheme);
-$("open-settings").addEventListener("click", async () => {
-  S.panel = "settings";
-  await renderPanel();
-  openOverlay("inspector-open");
-});
-$("open-rail").addEventListener("click", () => openOverlay("rail-open"));
-$("rail-close").addEventListener("click", () => closeOverlays());
-$("open-inspector").addEventListener("click", () => openOverlay("inspector-open"));
-$("inspector-close").addEventListener("click", () => closeOverlays());
-el.scrim.addEventListener("click", () => closeOverlays());
+function openModelSheet() {
+  const list = modelEntries();
+  openSheet(`
+    <p class="sheet-title">Model</p>
+    <p class="sheet-hint">${
+      S.models.byok ? "BYOK aktif." : "Rotasi katalog gratis. Memilih satu model mengunci rotasi."
+    }</p>
+    <div class="sheet-list">
+      <button type="button" class="sheet-choice" data-model="auto" data-active="${!list.some(
+        (entry) => entry.name === S.models.current,
+      )}">
+        <span>Otomatis</span><small>rotasi</small>
+      </button>
+      ${list
+        .map(
+          (entry) => `
+        <button type="button" class="sheet-choice" data-model="${escapeHtml(entry.name)}" data-active="${
+          entry.name === S.models.current
+        }">
+          <span>${escapeHtml(entry.name)}</span>
+          <small>${entry.name === S.models.current ? "aktif" : escapeHtml(entry.provider)}</small>
+        </button>`,
+        )
+        .join("")}
+    </div>`);
+  $("sheet-body").querySelectorAll("[data-model]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      try {
+        await json("/api/models", { method: "POST", body: JSON.stringify({ model: button.dataset.model }) });
+        closeSheet();
+        await loadSessions();
+        toast(button.dataset.model === "auto" ? "Rotasi otomatis." : `Model dikunci: ${button.dataset.model}`);
+      } catch (error) {
+        toast(String(error.message || error));
+      }
+    });
+  });
+}
 
-el.search.addEventListener("input", () => {
-  S.filter = el.search.value;
-  renderRail();
-});
+/* --------------------------------------------------------------- drawer */
 
-el.tabs.addEventListener("click", async (event) => {
-  const tab = event.target.closest(".tab");
-  if (!tab) return;
-  S.panel = tab.dataset.panel;
-  S.skillOpen = null;
-  await renderPanel();
-});
+function openDrawer() {
+  $("drawer").hidden = false;
+  $("scrim").hidden = false;
+  requestAnimationFrame(() => $("drawer").classList.add("is-open"));
+  renderDrawer();
+}
 
-document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") closeOverlays();
-  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-    event.preventDefault();
-    el.search.focus();
-  }
-});
+function closeDrawer() {
+  $("drawer").classList.remove("is-open");
+  $("scrim").hidden = true;
+  $("drawer").hidden = true;
+}
 
-async function refreshAll() {
-  await loadState();
-  await loadMessages();
-  S.home = S.settings?.home || "";
-  await renderPanel();
+/* ----------------------------------------------------------------- boot */
+
+function renderPromptCards() {
+  $("prompt-cards").innerHTML = PROMPTS.map(
+    (prompt) => `
+    <button type="button" class="axo-prompt-card" data-prompt="${escapeHtml(prompt.text)}">
+      <span>${escapeHtml(prompt.text)}</span>
+      ${svg(prompt.icon, "i i--sm")}
+    </button>`,
+  ).join("");
+  $("prompt-cards").querySelectorAll("[data-prompt]").forEach((card) => {
+    card.addEventListener("click", () => {
+      const dock = document.querySelector('[data-dock="home"]');
+      dock.querySelector("[data-input]").value = card.dataset.prompt;
+      submit(dock);
+    });
+  });
+}
+
+function greeting() {
+  const hour = new Date().getHours();
+  if (hour < 4) return "Masih bangun?";
+  if (hour < 11) return "Selamat pagi";
+  if (hour < 15) return "Selamat siang";
+  if (hour < 19) return "Selamat sore";
+  return "Selamat malam";
 }
 
 async function boot() {
-  applyTheme(localStorage.getItem("axo.theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
-  setPhase("idle");
-  try {
-    await loadState();
-    await loadMessages();
-    await loadSettings();
-    S.home = S.settings.home || "";
-    await renderPanel();
-  } catch (error) {
-    el.thread.innerHTML = `<div class="thread-inner"><div class="notice err">${escapeHtml(error.message)}</div></div>`;
+  const params = new URLSearchParams(location.search);
+  const token = params.get("token") || localStorage.getItem("axo.token") || "";
+  if (token) {
+    S.token = token;
+    localStorage.setItem("axo.token", token);
   }
-  autoGrow();
-  el.input.focus();
+  applyTheme(localStorage.getItem("axo.theme") || "light");
+  buildTabBar();
+  buildComposers();
+  renderPromptCards();
+  $("home-greeting").textContent = greeting();
+  markTabs("chat");
+  setPhase("idle");
+
+  $("home-drawer").addEventListener("click", openDrawer);
+  $("drawer-close").addEventListener("click", closeDrawer);
+  $("scrim").addEventListener("click", closeDrawer);
+  $("drawer-new").addEventListener("click", newSession);
+  $("drawer-search").addEventListener("input", renderDrawer);
+  $("home-model").addEventListener("click", openModelSheet);
+  $("home-theme").addEventListener("click", toggleTheme);
+  $("page-theme").addEventListener("click", toggleTheme);
+  $("chat-back").addEventListener("click", () => {
+    show("home");
+    markTabs("chat");
+  });
+  $("chat-more").addEventListener("click", () => {
+    const session = S.sessions.find((item) => item.id === S.session);
+    openSessionSheet(session);
+  });
+  $("page-back").addEventListener("click", () => {
+    go("chat");
+  });
+  $("sheet").addEventListener("click", (event) => {
+    if (event.target === $("sheet")) closeSheet();
+  });
+  $("home-mascot").addEventListener("click", () => {
+    toast(`${sessionTitle()} · ${PHASE_TEXT[S.phase] || S.phase}`);
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      if (!$("sheet").hidden) closeSheet();
+      else if (!$("drawer").hidden) closeDrawer();
+    }
+  });
+
+  try {
+    const [state, settings, models] = await Promise.all([
+      loadSessions(),
+      json("/api/settings"),
+      json("/api/models"),
+    ]);
+    S.settings = settings.settings;
+    S.env = { home: settings.home, workspace: settings.workspace, bind: settings.bind };
+    S.models = models;
+    if (state.session) {
+      S.session = state.session;
+      const messages = await json("/api/messages");
+      if ((messages.messages || []).length) {
+        await loadMessages();
+        show("chat");
+      }
+    }
+    renderDrawer();
+    renderMeta();
+  } catch (error) {
+    toast(String(error.message || error));
+  }
 }
 
 boot();

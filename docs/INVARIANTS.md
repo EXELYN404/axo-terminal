@@ -76,28 +76,34 @@ cargo build --release && ls -lh target/release/axo
 A turn must also be run end to end against a live model — a compile is not proof
 that tool calling works.
 
-## 10. Axo is the reference, not the layout
+## 10. Axo is the reference for the shell too
 
-Axo (`EXELYN404/axo`) supplies the palette and the mascot, and nothing else. The
-shell is a three-column console — rail, stage, inspector — written for this
-project in `assets/web/app.css`, because a chat screen sized for a phone cannot
-show a tool schema, a session list and a token meter at the same time.
+The web shell is Axo's shell. `assets/web/muse/*.css` are Axo's stylesheets
+copied verbatim, the markup uses Axo's class names (`axo-home`,
+`axo-prompt-card`, `axo-composer`, `axo-drawer-*`, `glass-tab-bar`,
+`axo-sheet-*`, `companion-avatar`), and the mascot is Axo's `companion-avatar`
+component. Rebranding is names only: `AXO AGENT` in the wordmark, the drawer
+profile, the chat pill and the page titles.
 
-What must come from Axo: the colours (pink hood `#FFB6C1`, cream face `#FFF0E5`,
-warm paper background), the mascot art, and the soft, low-contrast surface
-treatment. What must not be copied: layout, component inventory, navigation.
+`assets/web/agent.css` is the only local layer, and it may only hold what Axo
+gets from Tailwind — the preflight resets, the 520px app frame, the thread,
+the drawer scrim, the toast, the page cards — plus a restatement of Axo's
+`max-width: 767px` rules, because the column is the phone layout at every
+viewport. It must never restyle an `axo-*` component.
 
-The mascot is an image (`assets/axo-mascot.png`), rendered from Axo's
-`companion.svg`. A CSS face built from divs was tried and read as a pale blob at
-every size below 96px; it is not coming back.
+The mascot is not redrawn. It is `companion-avatar`: the plush body from
+`/brand/axo-plush.png` plus the CSS face, headphones and laptop. A hand-built
+block-art banner and a bare PNG avatar were both tried and removed; neither is
+coming back.
 
 ## 11. Every Hermes capability has a surface
 
 A capability that only exists in the engine is invisible, and an invisible
 capability gets rebuilt worse. The shell therefore keeps one surface per
-capability family: the thread (streaming, tool cards, queued messages, stop), the
-rail (sessions: list, search, new, rename, export, delete), and the inspector
-tabs (Ringkasan, Todo, Alat, Memori, Skill, Setelan).
+capability family: the home screen (mascot, openings, composer), the chat thread
+(streaming, tool cards, stop, queued messages), the drawer (sessions: day
+groups, search, new, rename, export, delete) and the five tab pages (Memori,
+Alat, Todo, Setelan).
 
 Each surface reads and writes through the same core the agent uses; none of them
 reimplements a rule. Adding a tool that needs a human-visible state means adding

@@ -44,6 +44,7 @@ pub fn router(agent: Agent, token: String) -> Router {
         .route("/assets/{*path}", get(asset))
         .route("/favicon.svg", get(favicon))
         .route("/favicon.ico", get(favicon))
+        .route("/brand/axo-plush.png", get(plush))
         .route("/healthz", get(healthz))
         .route("/api/state", get(state_view))
         .route("/api/messages", get(messages))
@@ -127,6 +128,19 @@ async fn asset(State(state): State<AppState>, Path(path): Path<String>, headers:
             ([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, "no-cache")], asset.data.to_vec()).into_response()
         }
         None => (StatusCode::NOT_FOUND, format!("asset {path} not found")).into_response(),
+    }
+}
+
+/// `companion-avatar.css` draws the plush body from `/brand/axo-plush.png`,
+/// the same path Axo serves it on.
+async fn plush() -> Response {
+    match Assets::get("brand/axo-plush.png") {
+        Some(asset) => (
+            [(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "max-age=86400")],
+            asset.data.to_vec(),
+        )
+            .into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
     }
 }
 
