@@ -1,7 +1,8 @@
 """Emit crates/axo-core/src/prompt_text.rs from the dumped Hermes constants.
 
-Only the agent name changes (Hermes Agent -> AXO AGENT); every other byte comes
-straight from the Hermes source so the prompt keeps its original behaviour.
+Only the agent and organisation names change (Hermes Agent -> AXO AGENT,
+Nous Research -> Exelyn Research); every other byte comes straight from the
+Hermes source so the prompt keeps its original behaviour.
 """
 import json
 import sys
@@ -60,7 +61,7 @@ PLATFORM_HINT_WEB = (
 
 
 def rebrand(text):
-    return text.replace("Hermes Agent", "AXO AGENT")
+    return text.replace("Hermes Agent", "AXO AGENT").replace("Nous Research", "Exelyn Research")
 
 
 def rust_str(text):
@@ -104,7 +105,8 @@ lines = [
     "//! Verbatim system-prompt text carried over from NousResearch/hermes-agent.",
     "//!",
     "//! Every constant below is byte-identical to its Hermes source except for the",
-    "//! agent name (Hermes Agent -> AXO AGENT). Regenerate with scripts/dev/extract-hermes.py",
+    "//! agent name (Hermes Agent -> AXO AGENT) and the organisation name",
+    "//! (Nous Research -> Exelyn Research). Regenerate with scripts/dev/extract-tool-schemas.py",
     "//! and verify with scripts/dev/verify-engine-parity.py.",
     "",
 ]

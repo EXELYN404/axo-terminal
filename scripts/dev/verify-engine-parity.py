@@ -7,7 +7,8 @@ compares the results with what this repository ships:
   * assets/tools/*.json        — the tool JSON Schemas
   * crates/axo-core/src/prompt_text.rs — the system-prompt text
 
-Only the agent name may differ (Hermes Agent -> AXO AGENT). Any other drift is
+Only the agent and organisation names may differ (Hermes Agent -> AXO AGENT,
+Nous Research -> Exelyn Research). Any other drift is
 a failure: that is exactly the kind of edit that degrades the agent.
 
 Usage:
@@ -42,7 +43,11 @@ SCHEMA_SOURCES = {
     "cronjob_manage": "tools/cronjob_tools.py:CRONJOB_SCHEMA",
 }
 
-REBRAND = [("Hermes Agent", "AXO AGENT"), ("Hermes terminal UI", "AXO terminal UI")]
+REBRAND = [
+    ("Hermes Agent", "AXO AGENT"),
+    ("Hermes terminal UI", "AXO terminal UI"),
+    ("Nous Research", "Exelyn Research"),
+]
 
 
 def unescape_rust(literal: str) -> str:

@@ -55,8 +55,9 @@ does not implement.
 ## 2. System-prompt text — verbatim
 
 `crates/axo-core/src/prompt_text.rs` is generated from the Hermes source by
-`scripts/dev/generate-prompt-text.py`. The only substitution is the agent name
-(`Hermes Agent` → `AXO AGENT`); every other byte is the upstream text.
+`scripts/dev/generate-prompt-text.py`. Two substitutions are applied — the agent
+name (`Hermes Agent` → `AXO AGENT`) and the organisation in the identity line
+(`Nous Research` → `Exelyn Research`) — and every other byte is the upstream text.
 
 | Constant | Hermes source |
 | --- | --- |
