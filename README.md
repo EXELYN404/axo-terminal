@@ -249,6 +249,7 @@ the request that started it, so a closed tab releases its buffers.
 
 - [`docs/INVARIANTS.md`](docs/INVARIANTS.md) — the rules that keep the agent's intelligence intact
 - [`docs/HERMES-PARITY.md`](docs/HERMES-PARITY.md) — what was ported from Hermes, and what is deliberately not here
+- [`docs/RELEASING.md`](docs/RELEASING.md) — how the APK and the desktop releases are built, signed and pruned
 - [`AGENTS.md`](AGENTS.md) — how to work in this repository
 
 ## License

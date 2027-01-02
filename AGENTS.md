@@ -19,15 +19,16 @@ assets/tools/      Hermes tool JSON Schemas, verbatim — do not edit
 assets/            mascot PNGs rendered from Axo's companion.svg
 web/               Axo Muse's own frontend (React + Vite), copied verbatim
 web/dist/          its build output, embedded by rust-embed — rebuild, never edit
+android-app/       Android shell: WebView, foreground service, updater
 scripts/dev/       extractors and the parity verifier
-docs/              parity audit and invariants
+docs/              parity audit, invariants, release process, screenshots
 ```
 
 ## Commands
 
 ```bash
-cargo test                                   # 20 engine tests
-cargo build --release                        # 5.1 MB binary
+cargo test --workspace                       # 46 tests
+cargo build --release -p axo                 # 14 MB binary, UI embedded
 cargo run -- serve --bind 127.0.0.1:8080     # web chat
 cargo run -- chat                            # terminal chat
 python3 scripts/dev/verify-hermes-parity.py --hermes /tmp/hermes-upstream
@@ -58,5 +59,7 @@ endpoints by itself.
 
 ## Release
 
-Version lives in `Cargo.toml` (`[workspace.package]`). Tag `vX.Y.Z`, build both
-targets, and attach the binaries.
+The Android APK ships from a rolling prerelease tagged `android` on every push to
+`main`; the desktop engine ships from `vX.Y.Z` tags. Signing secrets, the
+`version.json` contract and the two-release retention rule are in
+[`docs/RELEASING.md`](docs/RELEASING.md).
