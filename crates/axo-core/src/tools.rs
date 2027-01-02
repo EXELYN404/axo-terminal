@@ -38,6 +38,7 @@ const SCHEMAS: &[(&str, &str)] = &[
     ("todo_list", schema!("todo_list")),
     ("skill_manage", schema!("skill_manage")),
     ("delegate_task", schema!("delegate_task")),
+    ("cronjob_manage", schema!("cronjob_manage")),
 ];
 
 pub const MAX_RESULT_CHARS: usize = 100_000;
@@ -121,6 +122,7 @@ impl Registry {
             "todo_list" => todo_list(arguments, shared),
             "skill_manage" => skill_manage(arguments, shared),
             "delegate_task" => delegate_task(arguments, shared).await,
+            "cronjob_manage" => cronjob_manage(arguments, shared),
             other => Ok(format!("Tool '{other}' has no executor in this build.")),
         };
         match result {
@@ -833,6 +835,225 @@ async fn delegate_task(args: &Value, shared: &Shared) -> Result<String> {
     Ok(out)
 }
 
+/// Parameters Hermes' schema documents but AXO does not implement. Refusing
+/// them by name is the only honest answer: silently ignoring `deliver` would
+/// promise a message that never arrives.
+const CRON_UNSUPPORTED: &[(&str, &str)] = &[
+    ("deliver", "delivery targets"),
+    ("failure_deliver", "separate failure targets"),
+    ("monitor", "change monitors"),
+    ("pinned", "pinned models"),
+    ("repeat", "run counts"),
+    ("skills", "per-job skills"),
+    ("script", "job scripts"),
+    ("no_agent", "script-only jobs"),
+    ("enabled_toolsets", "per-job toolsets"),
+    ("context_from", "job chaining"),
+    ("continuity", "output continuity"),
+    ("catch_up", "catch-up runs"),
+    ("attach_to_session", "attaching to a session"),
+    ("workdir", "a job workdir"),
+    ("jitter_seconds", "jitter"),
+    ("wrap_response", "response wrapping"),
+    ("timezone", "a per-job timezone"),
+    ("paused_reason", "paused reasons"),
+];
+
+fn reject_unsupported_cron_args(args: &Value) -> Result<()> {
+    for (key, what) in CRON_UNSUPPORTED {
+        let Some(value) = args.get(*key) else { continue };
+        let used = match value {
+            Value::Null => false,
+            Value::Bool(flag) => *flag,
+            Value::String(text) => !text.trim().is_empty(),
+            Value::Array(items) => !items.is_empty(),
+            Value::Object(map) => !map.is_empty(),
+            Value::Number(number) => number.as_f64().map(|n| n != 0.0).unwrap_or(false),
+        };
+        if used {
+            anyhow::bail!("{what} ('{key}') are not supported by AXO AGENT yet; omit the field and say so in your reply");
+        }
+    }
+    Ok(())
+}
+
+fn cron_jobs(shared: &Shared) -> Result<Vec<crate::cron::Job>> {
+    let store = shared.store.lock().map_err(|_| anyhow::anyhow!("store busy"))?;
+    Ok(crate::cron::load(&store))
+}
+
+fn cron_save(shared: &Shared, jobs: &[crate::cron::Job]) -> Result<()> {
+    let store = shared.store.lock().map_err(|_| anyhow::anyhow!("store busy"))?;
+    crate::cron::save(&store, jobs)
+}
+
+fn cron_job_list(jobs: &[crate::cron::Job], now: u64) -> String {
+    if jobs.is_empty() {
+        return "No scheduled jobs yet.".to_string();
+    }
+    let mut out = format!("{} scheduled job(s):\n", jobs.len());
+    for job in jobs {
+        out.push_str(&format!("- {}\n  prompt: {}\n", crate::cron::describe(job, now), crate::llm::snippet(&job.prompt, 160)));
+    }
+    out
+}
+
+/// Fire one job now. The turn runs on its own thread with its own runtime so
+/// the caller's answer is not held open for minutes, and the result lands in
+/// the job's `last_status` where `list` can see it.
+fn cron_spawn(config: Arc<Config>, job: crate::cron::Job) {
+    std::thread::spawn(move || {
+        let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+            Ok(runtime) => runtime,
+            Err(_) => return,
+        };
+        let database = config.database_path();
+        let outcome = runtime.block_on(async {
+            let session = format!("cron-{}", job.id);
+            let mut agent = match crate::agent::Agent::new(Arc::clone(&config), session, crate::prompt::Platform::Cli)
+            {
+                Ok(agent) => agent,
+                Err(error) => return Err(format!("{error:#}")),
+            };
+            let mut sink = |_event: crate::agent::AgentEvent| {};
+            match agent.run_turn(&job.prompt, &mut sink).await {
+                Ok(text) => Ok(text),
+                Err(error) => Err(format!("{error:#}")),
+            }
+        });
+        crate::cron::fire(&database, &job.id, outcome);
+    });
+}
+
+fn cronjob_manage(args: &Value, shared: &Shared) -> Result<String> {
+    let action = args.get("action").and_then(|v| v.as_str()).unwrap_or_default().trim().to_ascii_lowercase();
+    if action.is_empty() {
+        anyhow::bail!("action is required: create, list, update, pause, resume, remove, run");
+    }
+    reject_unsupported_cron_args(args)?;
+    let now = crate::cron::now_secs();
+
+    match action.as_str() {
+        "create" => {
+            let prompt = args.get("prompt").and_then(|v| v.as_str()).unwrap_or_default().trim().to_string();
+            if prompt.is_empty() {
+                anyhow::bail!("create needs a 'prompt': the job runs in a fresh session with no chat context");
+            }
+            let raw_schedule = args.get("schedule").and_then(|v| v.as_str()).unwrap_or_default();
+            let schedule = crate::cron::parse_schedule(raw_schedule, now).map_err(anyhow::Error::msg)?;
+            let name = args.get("name").and_then(|v| v.as_str()).unwrap_or_default();
+            let paused = args.get("paused").and_then(|v| v.as_bool()).unwrap_or(false);
+            let job = crate::cron::build(name, &prompt, schedule, now, !paused);
+            let mut jobs = cron_jobs(shared)?;
+            jobs.push(job.clone());
+            cron_save(shared, &jobs)?;
+            Ok(format!(
+                "Created {}: {}\nIt fires {}.\nJobs run in a fresh session, so the prompt must stand on its own.",
+                job.id,
+                job.name,
+                if job.is_once() { crate::cron::stamp(job.next_run) } else { format!("every {} minutes", job.every_minutes) }
+            ))
+        }
+        "list" => Ok(cron_job_list(&cron_jobs(shared)?, now)),
+        "update" => {
+            let id = args.get("job_id").and_then(|v| v.as_str()).unwrap_or_default().trim().to_string();
+            if id.is_empty() {
+                anyhow::bail!("update needs a 'job_id'; call action='list' first");
+            }
+            let mut jobs = cron_jobs(shared)?;
+            let job = jobs
+                .iter_mut()
+                .find(|job| job.id == id)
+                .with_context(|| format!("no job with id '{id}'; call action='list' first"))?;
+            if let Some(prompt) = args.get("prompt").and_then(|v| v.as_str()).map(str::trim).filter(|v| !v.is_empty()) {
+                job.prompt = prompt.to_string();
+            }
+            if let Some(name) = args.get("name").and_then(|v| v.as_str()).map(str::trim).filter(|v| !v.is_empty()) {
+                job.name = name.to_string();
+            }
+            if let Some(raw) = args.get("schedule").and_then(|v| v.as_str()).map(str::trim).filter(|v| !v.is_empty()) {
+                match crate::cron::parse_schedule(raw, now).map_err(anyhow::Error::msg)? {
+                    crate::cron::Schedule::Every { minutes } => {
+                        job.every_minutes = minutes;
+                        job.once_at = None;
+                        job.next_run = now + minutes * 60;
+                    }
+                    crate::cron::Schedule::Once { at } => {
+                        job.every_minutes = 0;
+                        job.once_at = Some(at);
+                        job.next_run = at;
+                        job.enabled = true;
+                    }
+                }
+            }
+            let updated = job.clone();
+            cron_save(shared, &jobs)?;
+            Ok(format!("Updated {}\n{}", updated.id, crate::cron::describe(&updated, now)))
+        }
+        "pause" | "resume" => {
+            let id = args.get("job_id").and_then(|v| v.as_str()).unwrap_or_default().trim().to_string();
+            if id.is_empty() {
+                anyhow::bail!("{action} needs a 'job_id'; call action='list' first");
+            }
+            let mut jobs = cron_jobs(shared)?;
+            let job = jobs
+                .iter_mut()
+                .find(|job| job.id == id)
+                .with_context(|| format!("no job with id '{id}'; call action='list' first"))?;
+            if action == "pause" {
+                job.enabled = false;
+            } else {
+                if job.is_once() && job.next_run == u64::MAX {
+                    anyhow::bail!("{} already ran and cannot be resumed; create a new job", job.id);
+                }
+                job.enabled = true;
+                if !job.is_once() && job.next_run <= now {
+                    job.next_run = now + job.every_minutes.max(1) * 60;
+                }
+            }
+            let updated = job.clone();
+            cron_save(shared, &jobs)?;
+            Ok(format!(
+                "{} {}\n{}",
+                if action == "pause" { "Paused" } else { "Resumed" },
+                updated.id,
+                crate::cron::describe(&updated, now)
+            ))
+        }
+        "remove" => {
+            let id = args.get("job_id").and_then(|v| v.as_str()).unwrap_or_default().trim().to_string();
+            if id.is_empty() {
+                anyhow::bail!("remove needs a 'job_id'; call action='list' first");
+            }
+            let mut jobs = cron_jobs(shared)?;
+            let before = jobs.len();
+            jobs.retain(|job| job.id != id);
+            if jobs.len() == before {
+                anyhow::bail!("no job with id '{id}'; call action='list' first");
+            }
+            cron_save(shared, &jobs)?;
+            Ok(format!("Removed {id}. {} job(s) left.", jobs.len()))
+        }
+        "run" => {
+            let id = args.get("job_id").and_then(|v| v.as_str()).unwrap_or_default().trim().to_string();
+            if id.is_empty() {
+                anyhow::bail!("run needs a 'job_id'; call action='list' first");
+            }
+            let job = cron_jobs(shared)?
+                .into_iter()
+                .find(|job| job.id == id)
+                .with_context(|| format!("no job with id '{id}'; call action='list' first"))?;
+            cron_spawn(Arc::clone(&shared.config), job.clone());
+            Ok(format!(
+                "Started {} now in the background. It writes its result to the job's last run; do not wait or poll for it.",
+                job.id
+            ))
+        }
+        "cancel" => Ok("Nothing to cancel: AXO runs a job to completion and keeps no live handle to stop.".to_string()),
+        other => anyhow::bail!("unknown action '{other}'; use create, list, update, pause, resume, remove or run"),
+    }
+}
+
 fn session_search(args: &Value, shared: &Shared) -> Result<String> {
     let query = args.get("query").and_then(|v| v.as_str()).unwrap_or_default().trim().to_string();
     let limit = args.get("limit").and_then(|v| v.as_u64()).unwrap_or(5) as usize;
@@ -1101,6 +1322,127 @@ mod tests {
         let out = read_file(&serde_json::json!({"path": "f.txt", "offset": 2, "limit": 1}), &shared).unwrap();
         assert!(out.contains("     2|two"));
         assert!(out.contains("more lines"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    fn cron_shared(dir: &Path) -> Shared {
+        let home = dir.join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let config = Config { workspace: dir.to_path_buf(), home: home.clone(), ..Config::default() };
+        let store = Store::open(&config.database_path()).unwrap();
+        Shared {
+            config: Arc::new(config),
+            store: Arc::new(Mutex::new(store)),
+            memory: Arc::new(MemoryStore::new(dir.join("MEMORY.md"), dir.join("USER.md"))),
+            http: crate::llm::http_client().unwrap(),
+            session_id: "test".into(),
+        }
+    }
+
+    fn cron_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("axo-cron-{tag}-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn cronjob_manage_creates_pauses_resumes_and_removes() {
+        let dir = cron_dir("lifecycle");
+        let shared = cron_shared(&dir);
+
+        let created = cronjob_manage(
+            &serde_json::json!({"action": "create", "schedule": "every 2h", "prompt": "ringkas agenda hari ini", "name": "Agenda"}),
+            &shared,
+        )
+        .unwrap();
+        assert!(created.contains("every 120 minutes"), "{created}");
+
+        let jobs = crate::cron::load(&shared.store.lock().unwrap());
+        assert_eq!(jobs.len(), 1);
+        let id = jobs[0].id.clone();
+        assert_eq!(jobs[0].every_minutes, 120);
+        assert!(jobs[0].enabled);
+
+        let listed = cronjob_manage(&serde_json::json!({"action": "list"}), &shared).unwrap();
+        assert!(listed.contains(&id) && listed.contains("ringkas agenda"), "{listed}");
+
+        let paused = cronjob_manage(&serde_json::json!({"action": "pause", "job_id": id}), &shared).unwrap();
+        assert!(paused.starts_with("Paused"), "{paused}");
+        assert!(!crate::cron::load(&shared.store.lock().unwrap())[0].enabled);
+
+        let resumed = cronjob_manage(&serde_json::json!({"action": "resume", "job_id": id}), &shared).unwrap();
+        assert!(resumed.starts_with("Resumed"), "{resumed}");
+        assert!(crate::cron::load(&shared.store.lock().unwrap())[0].enabled);
+
+        let removed = cronjob_manage(&serde_json::json!({"action": "remove", "job_id": id}), &shared).unwrap();
+        assert!(removed.contains("Removed"), "{removed}");
+        assert!(crate::cron::load(&shared.store.lock().unwrap()).is_empty());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn cronjob_manage_fires_a_job_and_records_what_happened() {
+        let dir = cron_dir("fire");
+        let shared = cron_shared(&dir);
+        cronjob_manage(
+            &serde_json::json!({"action": "create", "schedule": "in 30m", "prompt": "ingatkan minum air"}),
+            &shared,
+        )
+        .unwrap();
+        let job = crate::cron::load(&shared.store.lock().unwrap()).remove(0);
+        assert!(job.is_once(), "an 'in 30m' job must be a one-shot");
+
+        let started = cronjob_manage(&serde_json::json!({"action": "run", "job_id": job.id}), &shared).unwrap();
+        assert!(started.contains("background"), "{started}");
+
+        // The background thread calls this after its turn; exercise the same path.
+        let fired = crate::cron::fire(&shared.config.database_path(), &job.id, Ok("selesai".to_string())).unwrap();
+        assert_eq!(fired.last_status.as_deref(), Some("ok"));
+        assert_eq!(fired.runs, 1);
+        assert!(!fired.enabled, "a one-shot completes after it fires");
+        assert_eq!(fired.last_output.as_deref(), Some("selesai"));
+
+        let listed = cronjob_manage(&serde_json::json!({"action": "list"}), &shared).unwrap();
+        assert!(listed.contains("last run ok"), "{listed}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn cronjob_manage_refuses_schedules_and_fields_it_cannot_honour() {
+        let dir = cron_dir("refuse");
+        let shared = cron_shared(&dir);
+
+        let cron_syntax = cronjob_manage(
+            &serde_json::json!({"action": "create", "schedule": "0 9 * * *", "prompt": "pagi"}),
+            &shared,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(cron_syntax.contains("cron syntax"), "{cron_syntax}");
+        assert!(cron_syntax.contains("'30m'"), "the error must name a working form: {cron_syntax}");
+
+        let weekday = cronjob_manage(
+            &serde_json::json!({"action": "create", "schedule": "every monday 9am", "prompt": "pagi"}),
+            &shared,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(weekday.contains("not supported"), "{weekday}");
+
+        let deliver = cronjob_manage(
+            &serde_json::json!({"action": "create", "schedule": "30m", "prompt": "pagi", "deliver": "telegram:1:2"}),
+            &shared,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(deliver.contains("delivery targets"), "{deliver}");
+
+        let missing = cronjob_manage(&serde_json::json!({"action": "pause", "job_id": "job-nope"}), &shared)
+            .unwrap_err()
+            .to_string();
+        assert!(missing.contains("call action='list' first"), "{missing}");
+        assert!(crate::cron::load(&shared.store.lock().unwrap()).is_empty(), "a refused create must store nothing");
         std::fs::remove_dir_all(&dir).ok();
     }
 }

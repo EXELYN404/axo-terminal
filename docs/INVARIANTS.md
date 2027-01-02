@@ -139,6 +139,12 @@ the Python one.
   every directory the batch created).
 * A child agent loses `delegate_task`, `memory` and `todo_list`
   (`CHILD_BLOCKED_TOOLS`), matching Hermes' "children cannot call …" rule.
+* `cronjob_manage` carries Hermes' full 24-property schema and implements the
+  actions it can honour: `create`, `list`, `update`, `pause`, `resume`,
+  `remove`, `run`. Every field it cannot honour (`deliver`, `script`,
+  `monitor`, `repeat`, …) is listed in `CRON_UNSUPPORTED` and refused by name
+  with an instruction to omit it. Silently accepting `deliver` would promise a
+  message that never arrives.
 
 ### What rust-anything could and could not prove
 
@@ -169,3 +175,26 @@ Two consequences that are easy to get wrong:
   bug, not a fallback.
 * Secrets live in `AXO_HOME/gateway.json` (mode 0600) and are never returned by
   `GET /api/gateway`; the UI only receives `token_set` plus a masked hint.
+
+## 15. One scheduler, one store
+
+The web UI, the scheduler thread and the agent's `cronjob_manage` tool read and
+write the same rows through `axo_core::cron`. A job created from a Telegram chat
+appears in Settings, and a job created in the UI can be paused by the agent.
+Three consequences:
+
+* `axo-web` keeps no `Job` type of its own; it uses `axo_core::cron::Job`.
+* A job fired on a background thread records its outcome through
+  `cron::fire`, which opens its own connection instead of borrowing the agent's
+  store handle.
+* A one-shot job that has fired is disabled, not deleted, so the transcript of
+  what happened stays visible.
+
+## 16. The Android app is a shell around the same engine
+
+`android-app/` starts `libaxo.so serve` on loopback and shows the embedded web
+app in a WebView. It may not re-implement a screen, a tool or a prompt. What it
+owns is the process lifecycle (foreground service, boot restart), the token
+(`AxoPrefs`), a static aarch64 shell on `PATH`, and clipboard/download bridges.
+
+The APK is built by `.github/workflows/build-apk.yml` on every push to `main`.

@@ -21,6 +21,7 @@ use tokio::sync::Mutex as AsyncMutex;
 use axo_core::agent::{load_skills, Agent};
 use axo_core::memory::{MemoryStore, Target};
 use axo_core::prompt::Platform;
+use axo_core::cron::Job;
 use axo_core::store::Store;
 use axo_core::Config;
 
@@ -507,25 +508,6 @@ async fn set_engine(State(state): State<AppState>, headers: HeaderMap, Json(body
 
 // ----------------------------------------------------------------------- cron
 
-#[derive(Clone, Serialize, Deserialize)]
-struct Job {
-    id: String,
-    name: String,
-    prompt: String,
-    every_minutes: u64,
-    enabled: bool,
-    created_at: u64,
-    next_run: u64,
-    #[serde(default)]
-    last_run: Option<u64>,
-    #[serde(default)]
-    last_status: Option<String>,
-    #[serde(default)]
-    last_output: Option<String>,
-    #[serde(default)]
-    runs: u64,
-}
-
 #[derive(Clone, Serialize)]
 struct Task {
     id: String,
@@ -548,23 +530,14 @@ fn open_store(config: &Config) -> Option<Store> {
     Store::open(&config.database_path()).ok()
 }
 
+/// One store for the UI, the scheduler and the agent's `cronjob_manage` tool:
+/// a job created from a Telegram chat has to appear here, and vice versa.
 fn load_jobs(config: &Config) -> Vec<Job> {
-    open_store(config)
-        .and_then(|store| store.kv_get("cron").ok().flatten())
-        .and_then(|raw| serde_json::from_str::<Vec<Job>>(&raw).ok())
-        .unwrap_or_default()
+    axo_core::cron::load_file(&config.database_path())
 }
 
 fn save_jobs(config: &Config, jobs: &[Job]) {
-    if let Some(store) = open_store(config) {
-        if let Ok(raw) = serde_json::to_string(jobs) {
-            let _ = store.kv_set("cron", &raw);
-        }
-    }
-}
-
-fn job_id(name: &str) -> String {
-    format!("job-{}-{}", now_secs(), name.len())
+    axo_core::cron::save_file(&config.database_path(), jobs);
 }
 
 async fn list_jobs(State(state): State<AppState>, headers: HeaderMap) -> Response {
@@ -593,22 +566,18 @@ async fn create_job(State(state): State<AppState>, headers: HeaderMap, Json(body
     if body.prompt.trim().is_empty() {
         return bad("prompt is required");
     }
-    let every = body.every_minutes.clamp(1, 60 * 24 * 7);
+    let every = body
+        .every_minutes
+        .clamp(axo_core::cron::MIN_INTERVAL_MINUTES, axo_core::cron::MAX_INTERVAL_MINUTES);
     let _guard = jobs_lock().lock().await;
     let mut jobs = load_jobs(&state.config);
-    let job = Job {
-        id: job_id(body.name.trim()),
-        name: if body.name.trim().is_empty() { "Scheduled turn".to_string() } else { body.name.trim().to_string() },
-        prompt: body.prompt.trim().to_string(),
-        every_minutes: every,
-        enabled: true,
-        created_at: now_secs(),
-        next_run: now_secs() + every * 60,
-        last_run: None,
-        last_status: None,
-        last_output: None,
-        runs: 0,
-    };
+    let job = axo_core::cron::build(
+        body.name.trim(),
+        &body.prompt,
+        axo_core::cron::Schedule::Every { minutes: every },
+        now_secs(),
+        true,
+    );
     jobs.push(job.clone());
     save_jobs(&state.config, &jobs);
     Json(json!({ "job": job })).into_response()
@@ -636,8 +605,8 @@ async fn toggle_job(
     };
     if let Some(enabled) = body.enabled {
         job.enabled = enabled;
-        if enabled {
-            job.next_run = now_secs() + job.every_minutes * 60;
+        if enabled && !job.is_once() {
+            job.next_run = now_secs() + job.every_minutes.max(1) * 60;
         }
     }
     let job = job.clone();
@@ -705,19 +674,7 @@ async fn execute(config: Arc<Config>, job: Job) {
     let _guard = jobs_lock().lock().await;
     let mut jobs = load_jobs(&config);
     if let Some(stored) = jobs.iter_mut().find(|stored| stored.id == job.id) {
-        stored.last_run = Some(now_secs());
-        stored.runs += 1;
-        stored.next_run = now_secs() + stored.every_minutes * 60;
-        match outcome {
-            Ok(text) => {
-                stored.last_status = Some("ok".to_string());
-                stored.last_output = Some(axo_core::llm::snippet(&text, 4000));
-            }
-            Err(error) => {
-                stored.last_status = Some("error".to_string());
-                stored.last_output = Some(axo_core::llm::snippet(&error, 4000));
-            }
-        }
+        stored.record(&outcome, now_secs());
     }
     save_jobs(&config, &jobs);
 }
@@ -730,7 +687,7 @@ pub fn start_scheduler(config: Arc<Config>) {
             let now = now_secs();
             let busy: Vec<String> = tasks().lock().map(|list| list.iter().map(|task| task.id.clone()).collect()).unwrap_or_default();
             for job in load_jobs(&config) {
-                if !job.enabled || job.next_run > now || busy.contains(&job.id) {
+                if !job.due(now) || busy.contains(&job.id) {
                     continue;
                 }
                 tokio::spawn(execute(Arc::clone(&config), job));

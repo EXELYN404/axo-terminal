@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AXO AGENT</string>
+    <string name="daemon_channel">AXO engine</string>
+    <string name="daemon_title">AXO AGENT is running</string>
+    <string name="daemon_text">Local engine on 127.0.0.1:8787</string>
+</resources>
