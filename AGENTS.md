@@ -17,7 +17,9 @@ crates/axo-web/    axum server + rust-embed assets (SSE streaming)
 crates/axo/        the `axo` binary (serve, chat, version)
 assets/tools/      Hermes tool JSON Schemas, verbatim — do not edit
 assets/            mascot PNGs rendered from Axo's companion.svg
-assets/web/        web shell: index.html, app.css, app.js, embedded mascot
+assets/web/        web shell: index.html, agent.css, app.js
+assets/web/muse/   Axo's stylesheets, copied verbatim — do not edit
+assets/web/brand/  axo-plush.png, the body the companion CSS draws on
 scripts/dev/       extractors and the parity verifier
 docs/              parity audit and invariants
 ```

@@ -92,45 +92,64 @@ schemas verbatim; `crates/axo-core/src/tools.rs` holds the executors.
 
 ## The web shell
 
-`axo serve` embeds one page: a three-column agent console, not a phone chat.
-Axo supplies the palette and the mascot; the layout is this project's own, built
-for a desktop browser and collapsed to a drawer plus a sheet on a phone.
+`axo serve` embeds Axo's own phone shell: the stylesheets in `assets/web/muse/`
+are Axo's, copied verbatim (`tokens`, `axo-shell`, `axo-home`, `axo-chat`,
+`axo-pages`, `axo-skin`, `companion-avatar`), and the markup uses Axo's class
+names, so the shell looks and moves like Axo because it is Axo's CSS.
 
 ```
-┌──────────┬───────────────────────────┬───────────────┐
-│ rail     │ stage                     │ inspector     │
-│ brand    │ title · model · actions   │ Ringkasan     │
-│ new chat │ thread: turns, tool cards │ Todo · Alat   │
-│ search   │ composer · queue · meter  │ Memori·Skill  │
-│ sessions │                           │ Setelan       │
-└──────────┴───────────────────────────┴───────────────┘
+┌───────────────────────────┐
+│ ☰      • siap      ⌗   ◐  │  topbar
+│                           │
+│          (mascot)         │  home: the companion, the wordmark,
+│         AXO AGENT         │  one greeting line
+│    Selamat malam          │
+│  ┌─────────────────────┐  │
+│  │ prompt card      ▸  │  │  openings, glass, 18px
+│  ╰─────────────────────╯  │
+│  ╭─────────────────────╮  │
+│  │ Chat  field     (↑) │  │  composer: mode chip, field, accent key
+│  ╰─────────────────────╯  │
+│    ╭───────────────────╮  │
+│    │ ◉  ◫  ⚒  ☑  ⚙   │  │  floating glass tab bar
+│    ╰───────────────────╯  │
+└───────────────────────────┘
 ```
+
+The column is the app at every width: a 520px paper column on a desktop, the
+full screen on a phone. `assets/web/agent.css` is the only local layer and it
+holds what Axo gets from Tailwind — the resets, the frame, the thread, the
+drawer scrim, the toast — plus one restatement of Axo's `max-width: 767px`
+layout rules, which a 520px column would otherwise never match.
 
 Every capability of the engine has a surface, and each surface reads and writes
 through the same core the CLI uses:
 
 | Surface | What it does | Endpoint |
 | --- | --- | --- |
-| Thread | streamed answers, tool cards with arguments and output, queued messages, stop | `POST /api/chat`, `POST /api/stop` |
-| Ringkasan | tokens in/out, context gauge, model pin, session and workspace facts | `GET /api/state`, `GET`/`POST /api/models` |
+| Home | mascot, wordmark, greeting, four openings, composer | `GET /api/state` |
+| Chat | streamed Markdown, tool cards with arguments and output, stop, queued messages | `POST /api/chat`, `POST /api/stop`, `GET /api/messages` |
+| Drawer | day groups, local search, new chat, rename, export, delete | `GET`/`POST /api/sessions`, `PATCH`/`DELETE /api/sessions/{id}`, `GET /api/sessions/{id}/export` |
+| Memori | `MEMORY.md`, `USER.md`, `SOUL.md` edited in place, budget meter | `GET`/`PUT /api/memory`, `GET`/`PUT /api/soul` |
+| Alat | usage, model chips plus "Otomatis", the tool catalogue with the exact JSON Schema, the skill index | `GET /api/tools`, `GET`/`POST /api/models`, `GET /api/skills` |
 | Todo | the session's `todo_list` state | `GET /api/todos` |
-| Alat | catalogue with the exact JSON Schema sent to the model | `GET /api/tools` |
-| Memori | `MEMORY.md`, `USER.md`, `SOUL.md` edited in place | `GET`/`PUT /api/memory`, `GET`/`PUT /api/soul` |
-| Skill | installed `SKILL.md` index and bodies | `GET /api/skills`, `/api/skills/{name}` |
 | Setelan | temperature, iteration cap, context budget, memory budget — applied live and saved to `AXO_HOME/config.json` | `GET`/`PUT /api/settings` |
-| Sessions | day groups, search, rename, export, delete | `GET`/`POST /api/sessions`, `PATCH`/`DELETE /api/sessions/{id}`, `GET /api/sessions/{id}/export` |
 
-The status bar under the composer reports the phase, the token counters and the
-context meter; the rail dot mirrors the phase. Nothing in the engine knows the
-web exists.
+The composer's mode chip (Chat, Dokumen, Riset, Koding, Slide, Tabel) appends
+one instruction line after the user's words, never before: the engine titles a
+conversation from the start of its first message, and the transcript strips the
+line again. The status under the composer reports the phase, the token counters
+and the context meter. Nothing in the engine knows the web exists.
 
 ## The mascot
 
-The mascot is Axo's plush: the cat-eared hood, cream face and headphones from
+The mascot is Axo's companion, exactly as Axo draws it: the plush body from
 [`EXELYN404/axo`](https://github.com/EXELYN404/axo)
-(`design/axo-identity/assets/companion.svg` + `public/brand/axo-plush.png`),
-rendered once to `assets/axo-mascot.png` and shipped as a plain image. The web
-shell uses it in the rail, the empty state, the assistant avatar and the favicon.
+(`public/brand/axo-plush.png`, served at `/brand/axo-plush.png`) with the CSS
+face, headphones and laptop from `companion-avatar.css`. While a turn runs the
+`working` class puts the headphones and laptop on; the header pill and the
+status dot carry the phase. The favicon is the rendered PNG
+(`assets/axo-favicon.png`).
 
 ## Documentation
 

@@ -168,28 +168,29 @@ how to do.
 
 ## 9. The shell: Hermes capabilities, one surface each
 
-The web shell is a three-column console served from the same binary. Axo
-supplies the palette and the mascot; the layout is this project's own. Every
-surface reads and writes through the core the CLI uses, so the engine still does
-not know the web exists.
+The web shell is Axo's shell — Axo's stylesheets, Axo's components, Axo's
+mascot — served from the same binary, with every Hermes capability given a
+surface inside it. Each surface reads and writes through the core the CLI uses,
+so the engine still does not know the web exists.
 
 | Hermes capability | Where it lives in the shell |
 | --- | --- |
-| Streaming answer, phases | thread: streamed markdown, phase text in the status bar |
-| Tool calls with arguments and output | tool cards: name, arguments, collapsible output, running/failed dot |
-| Stop mid-answer | composer swaps send for stop; `POST /api/stop` flips the loop's flag |
-| Queued input while a turn runs | messages typed mid-turn wait above the composer and send in order |
-| `MEMORY.md` / `USER.md` | Memori tab, edited in place, budget meter under the field |
-| `SOUL.md` | Memori tab, third segment; replaces the identity line of the prompt |
-| `skills_list` / `skill_view` | Skill tab: index plus `SKILL.md` bodies |
-| `todo_list` | Todo tab, reading the session's stored list |
-| Tool catalogue | Alat tab: name, description, and the exact JSON Schema sent to the model |
-| Model choice and rotation | Ringkasan tab: catalogue chips plus "Otomatis" to unpin |
-| Usage and context | Ringkasan tab stats, plus the meter under the composer |
-| Sessions and `session_search` | rail: day groups, local filter, activate, rename, delete |
-| Transcript export | header download and Ringkasan action → `GET /api/sessions/{id}/export` |
-| Runtime configuration | Setelan tab: temperature, iteration cap, context and memory budgets |
-| Environment facts | Setelan tab: workspace, home, bind, provider, BYOK, tool timeout |
+| Streaming answer, phases | chat thread: streamed Markdown, phase in the header pill and the status line |
+| Tool calls with arguments and output | tool cards inside the thread: name, arguments, collapsible output, running/done/failed dot |
+| Stop mid-answer | the composer's send key becomes stop; `POST /api/stop` flips the loop's flag |
+| Queued input while a turn runs | Enter during a turn parks the message in the strip above the composer; it sends in order |
+| `MEMORY.md` / `USER.md` | Memori page, first two segments, edited in place, budget line under the field |
+| `SOUL.md` | Memori page, third segment; replaces the identity line of the prompt |
+| `skills_list` / `skill_view` | Alat page: skill index; a row opens the `SKILL.md` in a sheet |
+| `todo_list` | Todo page, reading the session's stored list |
+| Tool catalogue | Alat page: name, description, and the exact JSON Schema sent to the model |
+| Model choice and rotation | model sheet from the topbar, and the chips on the Alat page |
+| Usage and context | Alat page stats, plus the counters and meter under the composer |
+| Sessions and `session_search` | drawer: day groups, local filter, activate, rename, export, delete |
+| Transcript export | drawer row action and Setelan action → `GET /api/sessions/{id}/export` |
+| Runtime configuration | Setelan page: temperature, iteration cap, context and memory budgets |
+| Environment facts | Setelan page: workspace, home, bind, provider, BYOK, tool timeout |
+| Composer modes | mode chip: one instruction line appended after the user's words, stripped from the transcript |
 
 ### Deliberate gaps in the shell
 
