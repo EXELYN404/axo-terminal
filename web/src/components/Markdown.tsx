@@ -232,12 +232,23 @@ function AxoSyntaxHighlighter({ language, code }: Pick<SyntaxHighlighterProps, "
         language={lang}
         style={theme === "dark" ? parts.oneDark : parts.oneLight}
         PreTag="div"
+        showLineNumbers
+        wrapLongLines={false}
+        lineNumberStyle={{
+          minWidth: "2.1em",
+          paddingRight: "0.9em",
+          opacity: 0.38,
+          userSelect: "none",
+        }}
         customStyle={{
           margin: 0,
           background: "transparent",
           padding: "10px 12px 12px",
           fontSize: "13px",
           lineHeight: "1.6",
+          // Long lines scroll sideways inside the block instead of pushing the
+          // whole message column wide on a phone.
+          overflowX: "auto",
         }}
         codeTagProps={{
           style: {

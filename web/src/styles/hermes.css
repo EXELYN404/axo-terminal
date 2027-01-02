@@ -326,3 +326,110 @@
 .hx-page .axo-page-head h1 {
   white-space: nowrap;
 }
+
+/* ---- Touch-sized controls ------------------------------------------------
+   A 9px-padded pill is a 30px target: under the 40px a thumb actually hits.
+   These rules raise the hit area without changing the visual weight. */
+.hx-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 0 15px;
+  border-radius: 12px;
+  transition: background-color 140ms ease-out, border-color 140ms ease-out, transform 120ms ease-out;
+}
+
+.hx-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.hx-btn svg {
+  flex-shrink: 0;
+}
+
+.hx-chip {
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: 12.5px;
+  transition: background-color 140ms ease-out, border-color 140ms ease-out;
+}
+
+/* ---- Quick-connect provider grid ---------------------------------------- */
+.prov {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface-2);
+}
+
+.prov-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 8px;
+}
+
+.prov-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  padding: 11px 6px 9px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card-bg);
+  color: var(--ink-soft);
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 140ms ease-out, background-color 140ms ease-out, transform 120ms ease-out;
+}
+
+.prov-card:active {
+  transform: scale(0.97);
+}
+
+.prov-card.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+
+.prov-logo {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  color: var(--ink);
+}
+
+.prov-card.on .prov-logo {
+  color: var(--accent);
+}
+
+.prov-logo svg {
+  width: 22px;
+  height: 22px;
+}
+
+.prov-name {
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.prov-tick {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  color: var(--accent);
+}
+
+.prov-error {
+  color: var(--danger);
+}

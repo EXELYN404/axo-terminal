@@ -1,8 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="AxoTheme" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:statusBarColor">#FFF6F8</item>
-        <item name="android:navigationBarColor">#FFF6F8</item>
-        <item name="android:windowBackground">#FFF6F8</item>
+    <!-- Dark from the very first frame: the window background is painted before
+         the WebView has anything to draw, so a light value here shows up as a
+         white flash on every cold start. -->
+    <style name="AxoTheme" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">#09090B</item>
+        <item name="android:navigationBarColor">#09090B</item>
+        <item name="android:windowBackground">#09090B</item>
+        <item name="android:colorBackground">#09090B</item>
+        <item name="android:windowLightStatusBar">false</item>
     </style>
 </resources>

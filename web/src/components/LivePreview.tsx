@@ -1,9 +1,10 @@
-import { Code2, ExternalLink, Eye, FileCode2, Maximize2, Minimize2, RefreshCw, X } from "lucide-react";
+import { Check, Code2, Copy, ExternalLink, Eye, FileCode2, Maximize2, Minimize2, RefreshCw, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { PreviewFile } from "../lib/api";
 import { api } from "../lib/api";
 import { engineUrl } from "../lib/engine";
 import { CodeBlock, Markdown } from "./Markdown";
+import { Select } from "./Select";
 
 /** The engine token travels in the shell URL on Android; reuse it for the iframe. */
 function shellToken(): string {
@@ -46,6 +47,17 @@ export function LivePreview({
   onClose: () => void;
 }) {
   const [mode, setMode] = useState<"preview" | "code">("preview");
+  const [copied, setCopied] = useState(false);
+
+  const copySource = useCallback(async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      return;
+    }
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1500);
+  }, []);
   const [nonce, setNonce] = useState(0);
   const [expanded, setExpanded] = useState(false);
   const [source, setSource] = useState<{ path: string; content: string } | null>(null);
@@ -96,18 +108,13 @@ export function LivePreview({
         </div>
         <div className="live-preview-actions">
           {files.length > 1 ? (
-            <select
+            <Select
               className="live-preview-picker"
-              aria-label="Preview file"
+              ariaLabel="Preview file"
               value={current?.path ?? ""}
-              onChange={(event) => onActive(event.target.value)}
-            >
-              {files.map((file) => (
-                <option key={file.path} value={file.path}>
-                  {file.path}
-                </option>
-              ))}
-            </select>
+              onChange={onActive}
+              options={files.map((file) => ({ value: file.path, label: file.path }))}
+            />
           ) : null}
           <button
             type="button"
@@ -187,7 +194,21 @@ export function LivePreview({
           <div className="live-preview-code">
             {error ? <p className="live-preview-error">{error}</p> : null}
             {source?.path === current.path ? (
-              <CodeBlock language={languageOf(current.path)} code={source.content} />
+              <>
+                <div className="live-preview-code-bar">
+                  <span>{source.content.split("\n").length} baris</span>
+                  <button
+                    type="button"
+                    className="live-preview-btn"
+                    aria-label="Copy source"
+                    onClick={() => void copySource(source.content)}
+                  >
+                    {copied ? <Check size={14} strokeWidth={2.4} /> : <Copy size={14} strokeWidth={1.9} />}
+                    <span>{copied ? "Tersalin" : "Copy"}</span>
+                  </button>
+                </div>
+                <CodeBlock language={languageOf(current.path)} code={source.content} />
+              </>
             ) : busy ? (
               <p className="live-preview-empty">Loading source…</p>
             ) : null}

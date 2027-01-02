@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type EngineInfo, type GatewayView, type RuntimeStatus, type ToolInfo } from "../lib/api";
+import { ProviderPresets } from "../components/ProviderPresets";
 import { Select } from "../components/Select";
 import { UpdateSheet } from "../components/UpdateSheet";
 import type { Settings } from "../lib/settings";
@@ -231,6 +232,17 @@ export function SettingsPage({
             BYOK
           </button>
         </div>
+
+        <ProviderPresets
+          busy={busy}
+          activeBaseUrl={baseUrl}
+          onApply={async (choice) => {
+            setBaseUrl(choice.base_url);
+            setApiKey(choice.api_key);
+            if (choice.model) setModel(choice.model);
+            await apply({ api_key: choice.api_key, base_url: choice.base_url, model: choice.model });
+          }}
+        />
 
         <div className="hx-field">
           <span>Model</span>

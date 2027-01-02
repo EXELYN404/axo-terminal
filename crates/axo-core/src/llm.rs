@@ -120,6 +120,10 @@ pub struct Endpoint {
     pub base_url: String,
     pub api_key: Option<String>,
     pub model: String,
+    /// Per-endpoint request headers. Free gateways fingerprint their callers
+    /// (Cloudflare challenges a bare tool User-Agent), so the router sets a
+    /// browser-shaped identity here instead of relying on the client default.
+    pub headers: Vec<(String, String)>,
 }
 
 impl Endpoint {
@@ -220,14 +224,27 @@ pub async fn stream_chat(
 ) -> Result<Completion> {
     let body = request.body(&endpoint.model);
     let mut req = client.post(endpoint.chat_url()).json(&body);
+    for (name, value) in &endpoint.headers {
+        req = req.header(name.as_str(), value.as_str());
+    }
     if let Some(key) = endpoint.api_key.as_deref().filter(|k| !k.is_empty()) {
         req = req.bearer_auth(key);
     }
     let response = req.send().await.context("send chat request")?;
     let status = response.status();
     if !status.is_success() {
+        // The router benches an endpoint for exactly as long as the upstream
+        // asked, so the delay has to survive into the error message.
+        let retry_after = response
+            .headers()
+            .get(reqwest::header::RETRY_AFTER)
+            .and_then(|value| value.to_str().ok())
+            .map(|value| value.trim().to_string());
         let text = response.text().await.unwrap_or_default();
-        return Err(anyhow!("HTTP {}: {}", status.as_u16(), snippet(&text, 400)));
+        let hint = retry_after
+            .map(|value| format!(" retry_after={value}"))
+            .unwrap_or_default();
+        return Err(anyhow!("HTTP {}{}: {}", status.as_u16(), hint, snippet(&text, 400)));
     }
 
     let mut stream = response.bytes_stream();

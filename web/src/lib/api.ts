@@ -318,6 +318,13 @@ export const api = {
   preview: () => request<PreviewListing>("/api/preview"),
   tools: () => request<{ count: number; tools: ToolInfo[] }>("/api/tools"),
   engine: () => request<EngineInfo>("/api/engine"),
+  providerModels: (base_url: string, api_key: string) =>
+    request<{ models: string[] }>("/api/provider/models", post({ base_url, api_key })),
+  openrouterExchange: (code: string, code_verifier: string) =>
+    request<{ api_key: string }>(
+      "/api/provider/openrouter/exchange",
+      post({ code, code_verifier }),
+    ),
   applyEngine: (body: { model?: string; api_key?: string; base_url?: string }) =>
     request<{ provider: string; model: string }>("/api/engine", post(body)),
   cron: () => request<{ jobs: CronJob[]; running: CronTask[]; now: number }>("/api/cron"),

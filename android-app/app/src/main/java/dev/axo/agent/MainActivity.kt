@@ -16,6 +16,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.View
+import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.DownloadListener
@@ -37,6 +38,11 @@ import java.util.concurrent.Executors
  * the interface is rebuilt here.
  */
 class MainActivity : android.app.Activity() {
+    private companion object {
+        /** Matches the shell's own background, so no frame is ever light. */
+        val SURFACE = 0xFF09090B.toInt()
+    }
+
     private lateinit var web: WebView
     private lateinit var splash: TextView
     private val main = Handler(Looper.getMainLooper())
@@ -54,16 +60,33 @@ class MainActivity : android.app.Activity() {
             WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
         )
 
+        window.statusBarColor = SURFACE
+        window.navigationBarColor = SURFACE
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.insetsController?.setSystemBarsAppearance(
+                0,
+                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            run { window.decorView.systemUiVisibility = 0 }
+        }
+
         val root = FrameLayout(this)
         // The status bar is translucent; padding the shell keeps the app's own
         // header clear of it instead of drawing text under the clock.
         root.setPadding(0, statusBarHeight(), 0, 0)
+        root.setBackgroundColor(SURFACE)
         web = WebView(this)
         web.visibility = View.INVISIBLE
+        web.setBackgroundColor(SURFACE)
         splash = TextView(this).apply {
             text = getString(R.string.app_name)
             textSize = 18f
             gravity = android.view.Gravity.CENTER
+            setTextColor(0xFFF4F4F5.toInt())
+            setBackgroundColor(SURFACE)
         }
         root.addView(web, FrameLayout.LayoutParams(-1, -1))
         root.addView(splash, FrameLayout.LayoutParams(-1, -1))
@@ -86,6 +109,10 @@ class MainActivity : android.app.Activity() {
         web.addJavascriptInterface(Bridge(), "AxoNative")
         web.webChromeClient = WebChromeClient()
         web.webViewClient = object : WebViewClient() {
+            override fun onPageCommitVisible(view: WebView, url: String) {
+                revealWeb()
+            }
+
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val url = request.url
                 if (url.host == "127.0.0.1" || url.host == "localhost") return false
@@ -201,13 +228,25 @@ class MainActivity : android.app.Activity() {
                 if (ready) {
                     loaded = true
                     web.loadUrl(AxoPrefs.url(this))
-                    web.visibility = View.VISIBLE
-                    splash.visibility = View.GONE
                 } else {
                     splash.text = "${getString(R.string.app_name)}\n\nstarting engine…"
                     main.postDelayed({ waitForEngine() }, 700)
                 }
             }
+        }
+    }
+
+    /**
+     * Hand the screen to the web app. Called from the first paint callback, so
+     * the dark splash stays up instead of flashing an empty WebView.
+     */
+    private fun revealWeb() {
+        if (!loaded) return
+        main.post {
+            web.visibility = View.VISIBLE
+            splash.animate().alpha(0f).setDuration(120).withEndAction {
+                splash.visibility = View.GONE
+            }.start()
         }
     }
 

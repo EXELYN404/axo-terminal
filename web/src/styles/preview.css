@@ -277,3 +277,74 @@ html[data-axo-pause="true"] .axo-app *::after {
     transition: none;
   }
 }
+
+/* ---- Preview controls ----------------------------------------------------
+   Icon-only 32px buttons were below the comfortable thumb target and had no
+   pressed/hover feedback on the desktop shell. */
+.live-preview-btn {
+  min-width: 36px;
+  height: 36px;
+  padding: 0 9px;
+  gap: 6px;
+  border-radius: 11px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  transition: background-color 140ms ease-out, color 140ms ease-out, transform 120ms ease-out;
+}
+
+.live-preview-btn:hover {
+  background: var(--surface-3, var(--surface-2));
+  color: var(--ink);
+}
+
+.live-preview-btn[aria-pressed="true"] {
+  color: var(--accent);
+}
+
+.live-preview-picker {
+  height: 36px;
+  max-width: 46vw;
+  padding: 0;
+  border-radius: 11px;
+  background: transparent;
+}
+
+.live-preview-picker button {
+  height: 36px;
+  border-radius: 11px;
+  font-size: 12px;
+}
+
+/* Source view: a header with the line count and a copy action, then a block
+   that scrolls sideways instead of wrapping every long line. */
+.live-preview-code-bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 0 8px;
+  background: var(--chat-paper, var(--card-bg));
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.live-preview-code .axo-code-body {
+  overflow-x: auto;
+  border-radius: 12px;
+}
+
+/* Only the un-highlighted fallback wraps; highlighted code scrolls. */
+.live-preview-code > pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The offline notice is the first thing under the notch: give it the safe
+   area so it never sits under the status bar or a camera cut-out. */
+.axo-offline-banner {
+  margin: calc(env(safe-area-inset-top, 0px) + 4px) 16px 4px;
+}

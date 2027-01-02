@@ -1,4 +1,4 @@
-import { ArrowDownToLine, Check, Loader2, Sparkles, X } from "lucide-react";
+import { ArrowDownToLine, Check, Loader2, Tag, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import {
   canInstall,
@@ -80,7 +80,7 @@ export function UpdateSheet({
 
         <div className="axo-update-head">
           <span className="axo-update-badge">
-            <Sparkles size={14} strokeWidth={2} />
+            <Tag size={14} strokeWidth={2} />
             Versi baru
           </span>
           <h2>AXO AGENT {release.versionName}</h2>

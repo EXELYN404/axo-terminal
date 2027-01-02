@@ -7,6 +7,7 @@
 mod gateway_api;
 mod hermes;
 mod muse;
+mod provider;
 mod update;
 
 use std::sync::atomic::AtomicBool;
@@ -69,6 +70,7 @@ pub fn router(agent: Agent, config: Arc<Config>) -> Router {
         .merge(hermes::routes())
         .merge(gateway_api::routes())
         .merge(update::routes())
+        .merge(provider::routes())
         .with_state(state)
 }
 
