@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/EXELYN404/axo-terminal/releases/download/android/axo-terminal-0.1.5.apk"><strong>Download the APK</strong></a>
+  <a href="https://github.com/EXELYN404/axo-terminal/releases/tag/android"><strong>Download the APK</strong></a>
   &nbsp;·&nbsp;
   <a href="docs/INVARIANTS.md">Invariants</a>
   &nbsp;·&nbsp;
@@ -135,7 +135,9 @@ degrades the result instead of failing the turn. No API key is involved.
 
 Files the agent writes appear in a split preview beside the thread: HTML renders in
 a sandboxed frame, Markdown and images render directly, and every artifact can be
-opened full-screen or exported.
+opened full-screen. The download button takes the file on screen, or the whole
+workspace as a zip, through `/api/download/{file,project}` — attachments, so the
+WebView hands them to the system download manager instead of replacing the app.
 
 The app updates itself. `version.json` is published next to the APK on every build;
 the shell compares `versionCode` with the installed build, shows the changelog, and
@@ -154,7 +156,9 @@ process in both cases.
 
 ### Android (arm64, Android 8.0+)
 
-1. Download [`axo-terminal-0.1.5.apk`](https://github.com/EXELYN404/axo-terminal/releases/download/android/axo-terminal-0.1.5.apk).
+1. Download the APK from the [rolling `android` release](https://github.com/EXELYN404/axo-terminal/releases/tag/android);
+   the file name carries the version that [`version.json`](https://github.com/EXELYN404/axo-terminal/releases/download/android/version.json)
+   reports.
 2. Open it and allow installs from this source when Android asks.
 3. Launch **AXO AGENT**; the engine starts on `127.0.0.1:8787` and the interface
    opens in a WebView.
