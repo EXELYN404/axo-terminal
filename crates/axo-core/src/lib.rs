@@ -1,7 +1,7 @@
 //! axo-core: the AXO AGENT engine.
 //!
 //! The agent loop, prompt assembly, tool schemas and memory behaviour are a
-//! port of NousResearch/hermes-agent; see `docs/HERMES-PARITY.md` for the
+//! port of NousResearch/hermes-agent; see `docs/ENGINE-PROVENANCE.md` for the
 //! file-by-file mapping and the list of layers this build does not carry yet.
 
 pub mod agent;

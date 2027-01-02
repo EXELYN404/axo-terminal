@@ -9,11 +9,11 @@ schema, or drops the memory block because it looked redundant. Each of those
 makes the model measurably dumber. Everything below is either **verbatim**,
 **re-implemented with the same contract**, or **listed as absent**.
 
-Verified by `scripts/dev/verify-hermes-parity.py`, which re-extracts from a
+Verified by `scripts/dev/verify-engine-parity.py`, which re-extracts from a
 Hermes checkout and diffs the result against this repository.
 
 ```
-$ python3 scripts/dev/verify-hermes-parity.py --hermes /path/to/hermes-agent
+$ python3 scripts/dev/verify-engine-parity.py --upstream /path/to/hermes-agent
 ok   schema terminal         <- tools/terminal_tool.py:TERMINAL_SCHEMA
 …
 parity ok: schemas and prompt text match the Hermes source

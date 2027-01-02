@@ -11,7 +11,7 @@ Only the agent name may differ (Hermes Agent -> AXO AGENT). Any other drift is
 a failure: that is exactly the kind of edit that degrades the agent.
 
 Usage:
-    python3 scripts/dev/verify-hermes-parity.py [--hermes PATH]
+    python3 scripts/dev/verify-engine-parity.py [--upstream PATH]
 """
 import argparse
 import json
@@ -95,11 +95,11 @@ def rebrand(text: str) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--hermes", default="/tmp/hermes-upstream", help="path to a hermes-agent checkout")
+    parser.add_argument("--upstream", default="/tmp/hermes-upstream", help="path to an upstream checkout")
     args = parser.parse_args()
-    hermes = Path(args.hermes)
-    if not (hermes / "tools").is_dir():
-        print(f"skip: no hermes-agent checkout at {hermes}", file=sys.stderr)
+    upstream = Path(args.upstream)
+    if not (upstream / "tools").is_dir():
+        print(f"skip: no upstream checkout at {upstream}", file=sys.stderr)
         return 0
 
     failures = []
@@ -107,12 +107,12 @@ def main() -> int:
         schemas_dir = Path(tmp) / "schemas"
         prompts_json = Path(tmp) / "prompts.json"
         subprocess.run(
-            [sys.executable, str(DEV / "extract-tool-schemas.py"), str(hermes), str(schemas_dir)],
+            [sys.executable, str(DEV / "extract-tool-schemas.py"), str(upstream), str(schemas_dir)],
             check=True,
             stdout=subprocess.DEVNULL,
         )
         subprocess.run(
-            [sys.executable, str(DEV / "dump-prompt-text.py"), str(hermes), str(prompts_json)],
+            [sys.executable, str(DEV / "dump-prompt-text.py"), str(upstream), str(prompts_json)],
             check=True,
             stdout=subprocess.DEVNULL,
         )

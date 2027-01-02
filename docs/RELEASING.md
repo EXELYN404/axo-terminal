@@ -87,7 +87,7 @@ gh release delete v0.1.4 --repo EXELYN404/axo-terminal --yes --cleanup-tag
 2. `cd web && npm run build`, then commit `web/dist` if it changed.
 3. `README.md` states the version the release carries, and the footprint table
    still matches a fresh measurement.
-4. `docs/HERMES-PARITY.md` lists any prompt or schema change made since the last
+4. `docs/ENGINE-PROVENANCE.md` lists any prompt or schema change made since the last
    tag.
 5. The APK in the `android` release is signed with the certificate the previous
    build used.

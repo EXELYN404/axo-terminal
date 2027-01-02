@@ -105,7 +105,7 @@ lines = [
     "//!",
     "//! Every constant below is byte-identical to its Hermes source except for the",
     "//! agent name (Hermes Agent -> AXO AGENT). Regenerate with scripts/dev/extract-hermes.py",
-    "//! and verify with scripts/dev/verify-hermes-parity.py.",
+    "//! and verify with scripts/dev/verify-engine-parity.py.",
     "",
 ]
 for name, value in CONSTANTS:

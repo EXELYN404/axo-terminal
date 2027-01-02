@@ -15,7 +15,7 @@ The wire envelope (`{"type":"function","function":…}`) is added at send time i
 `crates/axo-core/src/tools.rs`. That is protocol, not content.
 
 Enforced by `advertised_schema_is_the_hermes_file_verbatim` and by
-`scripts/dev/verify-hermes-parity.py`.
+`scripts/dev/verify-engine-parity.py`.
 
 ## 2. The identity and reasoning text is Hermes'
 
@@ -69,7 +69,7 @@ Before saying a stage is done:
 
 ```bash
 cargo test
-python3 scripts/dev/verify-hermes-parity.py --hermes /path/to/hermes-agent
+python3 scripts/dev/verify-engine-parity.py --upstream /path/to/hermes-agent
 cargo build --release && ls -lh target/release/axo
 ```
 
@@ -157,7 +157,7 @@ the Python one.
 | `tools/input_sanitize.py` | ported earlier: 913/913 cases matched, `comparison: exact`. |
 
 So the honesty rule from §9 applies: for the two tools above the evidence is the
-schema diff (`verify-hermes-parity.py`, byte-identical) plus the Rust tests, not
+schema diff (`verify-engine-parity.py`, byte-identical) plus the Rust tests, not
 a differential run. Do not describe those ports as "verified against the Python
 implementation" until a bridge actually completes.
 

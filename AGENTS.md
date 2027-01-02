@@ -31,7 +31,7 @@ cargo test --workspace                       # 46 tests
 cargo build --release -p axo                 # 14 MB binary, UI embedded
 cargo run -- serve --bind 127.0.0.1:8080     # web chat
 cargo run -- chat                            # terminal chat
-python3 scripts/dev/verify-hermes-parity.py --hermes /tmp/hermes-upstream
+python3 scripts/dev/verify-engine-parity.py --upstream /tmp/hermes-upstream
 ```
 
 ## Conventions
@@ -42,7 +42,7 @@ python3 scripts/dev/verify-hermes-parity.py --hermes /tmp/hermes-upstream
   narrate a diff or restate the code.
 - New prompt text goes in `prompt_text.rs` only if it comes from Hermes; anything
   AXO invents belongs in `prompt.rs` next to the block that uses it, and gets a
-  line in `docs/HERMES-PARITY.md`.
+  line in `docs/ENGINE-PROVENANCE.md`.
 - New tools: schema file in `assets/tools/`, executor in `tools.rs`, name in the
   `SCHEMAS` table, and a test that the schema is a valid OpenAI function.
 - The web UI is upstream's. Edit `web/src/*` only for display strings; then
