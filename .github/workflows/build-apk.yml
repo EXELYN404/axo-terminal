@@ -209,9 +209,12 @@ jobs:
               --title "AXO AGENT for Android" \
               --notes "Rolling release. version.json always points at the newest arm64 build."
           fi
+          # gh release upload has no rename syntax, so the asset is named here:
+          # version.json's apk_url has to resolve to the build it describes.
+          cp AXO-AGENT-arm64.apk "axo-terminal-${AXO_VERSION_NAME}.apk"
           gh release upload android \
-            "AXO-AGENT-arm64.apk#axo-terminal-${AXO_VERSION_NAME}.apk" \
-            "version.json#version.json" \
+            "axo-terminal-${AXO_VERSION_NAME}.apk" \
+            version.json \
             --clobber
           gh release edit android --notes-file release-notes.md
 
