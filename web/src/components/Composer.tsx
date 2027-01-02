@@ -1,6 +1,6 @@
-import { ArrowUp, Cpu, Square, Wrench } from "lucide-react";
+import { ArrowUp, Cpu, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { api, type EngineInfo, type ToolInfo } from "../lib/api";
+import { api, type EngineInfo } from "../lib/api";
 
 /** The active model first, then the catalogue, without duplicates. */
 function uniqueModels(engine: EngineInfo | null) {
@@ -10,8 +10,8 @@ function uniqueModels(engine: EngineInfo | null) {
 }
 
 /**
- * The field, with the two facts the agent loop depends on: which provider and
- * model answer, and which toolsets are loaded.
+ * The field and the two controls a turn needs: the model that answers and the
+ * send/stop button. The toolset catalogue lives in Settings, not here.
  */
 export function Composer({
   value,
@@ -30,16 +30,14 @@ export function Composer({
 }) {
   const field = useRef<HTMLTextAreaElement>(null);
   const [engine, setEngine] = useState<EngineInfo | null>(null);
-  const [tools, setTools] = useState<ToolInfo[]>([]);
-  const [panel, setPanel] = useState<"model" | "tools" | null>(null);
+  const [panel, setPanel] = useState<"model" | null>(null);
 
   useEffect(() => {
     let alive = true;
-    void Promise.all([api.engine(), api.tools()])
-      .then(([info, catalogue]) => {
-        if (!alive) return;
-        setEngine(info);
-        setTools(catalogue.tools);
+    void api
+      .engine()
+      .then((info) => {
+        if (alive) setEngine(info);
       })
       .catch(() => undefined);
     return () => {
@@ -71,34 +69,27 @@ export function Composer({
   return (
     <div className="chat-input-dock">
       {panel ? (
-        <div className="hx-composer-panel" role="dialog" aria-label={panel === "model" ? "Model" : "Toolsets"}>
+        <div className="hx-composer-panel" role="dialog" aria-label="Model">
           <div className="hx-actions" style={{ justifyContent: "space-between" }}>
-            <strong>{panel === "model" ? "Model" : "Toolsets"}</strong>
+            <strong>Model</strong>
             <button className="hx-btn" onClick={() => setPanel(null)}>
               Tutup
             </button>
           </div>
           <div className="hx-list">
-            {panel === "model"
-              ? uniqueModels(engine).map((entry) => (
-                  <button
-                    key={entry.model}
-                    type="button"
-                    className={`hx-row${engine?.pinned === entry.model ? " active" : ""}`}
-                    onClick={() => void pickModel(entry.model)}
-                  >
-                    <span className="hx-row-main">
-                      <span className="hx-row-title">{entry.model}</span>
-                      <span className="hx-row-meta">{entry.label}</span>
-                    </span>
-                  </button>
-                ))
-              : tools.map((tool) => (
-                  <div key={tool.name} className="hx-tool">
-                    <span className="hx-tool-name">{tool.name}</span>
-                    <span className="hx-tool-desc">{tool.description}</span>
-                  </div>
-                ))}
+            {uniqueModels(engine).map((entry) => (
+              <button
+                key={entry.model}
+                type="button"
+                className={`hx-row${engine?.pinned === entry.model ? " active" : ""}`}
+                onClick={() => void pickModel(entry.model)}
+              >
+                <span className="hx-row-main">
+                  <span className="hx-row-title">{entry.model}</span>
+                  <span className="hx-row-meta">{entry.label}</span>
+                </span>
+              </button>
+            ))}
           </div>
         </div>
       ) : null}
@@ -137,16 +128,6 @@ export function Composer({
           >
             <Cpu size={14} strokeWidth={1.9} />
             <span>{engine ? engine.label : "…"}</span>
-          </button>
-          <button
-            type="button"
-            className="composer-chip"
-            aria-label="Active toolsets"
-            title={engine ? `${engine.tools} tools aktif` : "Toolsets"}
-            onClick={() => setPanel(panel === "tools" ? null : "tools")}
-          >
-            <Wrench size={14} strokeWidth={1.9} />
-            <span>{engine ? engine.tools : "…"}</span>
           </button>
           <span className="composer-spacer" />
           <span className="composer-hint" aria-hidden="true">

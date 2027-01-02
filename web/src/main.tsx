@@ -18,6 +18,7 @@ import "./styles/splash.css";
 import "./styles/fonts.css";
 import "./styles/hermes.css";
 import "./styles/preview.css";
+import "./styles/update.css";
 
 installMotionBudget();
 

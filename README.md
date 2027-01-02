@@ -82,6 +82,34 @@ State lives in `AXO_HOME` (default `~/.axo`):
 | `AXO_TOOL_TIMEOUT_SECS` | per-tool wall clock (default 600) |
 | `AXO_TOKEN` | bearer token for the web server |
 | `AXO_MEMORY_LIMIT` | character budget for MEMORY.md/USER.md (default 4000) |
+| `AXO_RUNTIME_MODE` | `standard` (device shell) or `isolated` (Alpine under proot) |
+| `AXO_PROOT` | path to the proot binary; the APK ships one as `libproot.so` |
+| `AXO_ROOTFS_URL` | rootfs archive used by the Isolated Linux install (default Alpine aarch64) |
+
+## Runtime environments
+
+`terminal` runs in one of two sandboxes, chosen in Settings and remembered
+across restarts:
+
+- **Standard** — the device's own shell inside the workspace. Android's bundled
+  toybox plus the static toybox in `filesDir/bin`, a strict path jail around the
+  workspace, no setup, a few megabytes of RSS.
+- **Isolated Linux** — Alpine running under proot. The engine downloads the
+  rootfs itself (~3.5 MB, on demand, with a progress bar in Settings) and binds
+  the workspace to `/workspace`, so `apk add python3` works and the agent gets
+  `python`, `node` and friends. The APK carries `libproot.so` and `libtalloc.so`
+  in `jniLibs`; `scripts/android/fetch-proot.sh` fetches, patches and packages
+  them at build time.
+
+## Updates
+
+The app updates itself. `build-apk.yml` publishes `version.json` beside the APK
+on every release; the web shell compares `versionCode` with the installed build,
+shows the in-app sheet with the changelog, and hands the APK URL to
+`UpdateManager`, which streams it into cache and opens the package installer.
+No browser, no `DownloadManager`, no uninstall — provided every build is signed
+with the same key, which is why `AXO_KEYSTORE_BASE64` and its passwords live in
+repository secrets.
 
 ## Tools
 

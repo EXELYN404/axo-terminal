@@ -43,6 +43,7 @@ class MainActivity : android.app.Activity() {
     private val poller = Executors.newSingleThreadExecutor()
     private var loaded = false
     private var startedWorkspace = ""
+    private lateinit var updates: UpdateManager
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -96,6 +97,7 @@ class MainActivity : android.app.Activity() {
             enqueueDownload(url, contentDisposition, mimeType)
         })
 
+        updates = UpdateManager(this, web)
         startedWorkspace = AxoPrefs.workspace(this).absolutePath
         AxoDaemonService.start(this)
         requestNotificationPermission()
@@ -233,6 +235,7 @@ class MainActivity : android.app.Activity() {
     }
 
     override fun onDestroy() {
+        if (::updates.isInitialized) updates.shutdown()
         poller.shutdownNow()
         if (::web.isInitialized) web.destroy()
         super.onDestroy()
@@ -250,5 +253,32 @@ class MainActivity : android.app.Activity() {
 
         @JavascriptInterface
         fun engineUrl(): String = AxoPrefs.url(this@MainActivity)
+
+        /** `{"name":"0.1.42","code":42}` for the update sheet and Settings. */
+        @JavascriptInterface
+        fun appVersion(): String {
+            val info = packageManager.getPackageInfo(packageName, 0)
+            val name = info.versionName ?: "0.0.0"
+            val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                info.longVersionCode.toInt()
+            } else {
+                @Suppress("DEPRECATION")
+                info.versionCode
+            }
+            return "{\"name\":\"$name\",\"code\":$code}"
+        }
+
+        @JavascriptInterface
+        fun canInstallPackages(): String = if (updates.canInstall()) "true" else "false"
+
+        @JavascriptInterface
+        fun openInstallSettings() {
+            main.post { updates.openInstallSettings() }
+        }
+
+        /** Streams the APK and opens the installer; progress arrives in JS. */
+        @JavascriptInterface
+        fun installUpdate(url: String, versionName: String): String =
+            updates.start(url, versionName)
     }
 }

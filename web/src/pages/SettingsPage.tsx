@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, type EngineInfo, type GatewayView, type ToolInfo } from "../lib/api";
+import { api, type EngineInfo, type GatewayView, type RuntimeStatus, type ToolInfo } from "../lib/api";
 import { Select } from "../components/Select";
+import { UpdateSheet } from "../components/UpdateSheet";
 import type { Settings } from "../lib/settings";
+import { checkForUpdate, fetchRelease, formatBytes, installedVersion, type ReleaseInfo } from "../lib/update";
+
+/** Human wording for a byte count. */
+function megabytes(bytes: number): string {
+  if (!bytes) return "—";
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 /**
  * Settings & Gateway: the provider the agent actually calls, an optional
@@ -38,6 +46,12 @@ export function SettingsPage({
   const [waToken, setWaToken] = useState("");
   const [waAllow, setWaAllow] = useState("");
   const [waEnabled, setWaEnabled] = useState(false);
+  const [runtime, setRuntime] = useState<RuntimeStatus | null>(null);
+  const [runtimeBusy, setRuntimeBusy] = useState(false);
+  const [version, setVersion] = useState(installedVersion());
+  const [release, setRelease] = useState<ReleaseInfo | null>(null);
+  const [updateState, setUpdateState] = useState<"idle" | "checking" | "latest" | "available" | "unknown">("idle");
+  const [sheetOpen, setSheetOpen] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -65,10 +79,75 @@ export function SettingsPage({
     }
   }, []);
 
+  const loadRuntime = useCallback(async () => {
+    try {
+      setRuntime(await api.runtime());
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }, []);
+
   useEffect(() => {
     void load();
     void loadGateway();
-  }, [load, loadGateway]);
+    void loadRuntime();
+    setVersion(installedVersion());
+  }, [load, loadGateway, loadRuntime]);
+
+  // Poll while the rootfs is downloading so the bar actually moves.
+  useEffect(() => {
+    if (!runtime?.busy) return;
+    const timer = window.setInterval(() => void loadRuntime(), 900);
+    return () => window.clearInterval(timer);
+  }, [runtime?.busy, loadRuntime]);
+
+  async function chooseRuntime(mode: "standard" | "isolated") {
+    setRuntimeBusy(true);
+    setError(null);
+    try {
+      setRuntime(await api.setRuntimeMode(mode));
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setRuntimeBusy(false);
+    }
+  }
+
+  async function installRuntime() {
+    setRuntimeBusy(true);
+    setError(null);
+    try {
+      setRuntime(await api.installRuntime());
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setRuntimeBusy(false);
+    }
+  }
+
+  async function resetRuntime() {
+    setRuntimeBusy(true);
+    setError(null);
+    try {
+      setRuntime(await api.resetRuntime());
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setRuntimeBusy(false);
+    }
+  }
+
+  async function checkVersion() {
+    setUpdateState("checking");
+    const [result, latest] = await Promise.all([checkForUpdate(), fetchRelease(true)]);
+    setRelease(latest);
+    if (!result) {
+      setUpdateState("unknown");
+      return;
+    }
+    setUpdateState(result.available ? "available" : "latest");
+    if (result.available) setSheetOpen(true);
+  }
 
   async function saveGateway() {
     setBusy(true);
@@ -355,6 +434,103 @@ export function SettingsPage({
         </div>
       </div>
 
+
+      <div className="hx-form">
+        <div className="hx-actions" style={{ justifyContent: "space-between" }}>
+          <strong>Runtime Environment</strong>
+          <span className="hx-badge">{runtime?.mode === "isolated" ? "Isolated Linux" : "Standard"}</span>
+        </div>
+        <p className="hx-hint" style={{ margin: 0 }}>
+          Tempat perintah agen berjalan. Standard memakai shell perangkat di dalam workspace: instan dan
+          ringan. Isolated Linux menjalankan Alpine di dalam proot, jadi apk, Python, dan Node tersedia.
+        </p>
+
+        <div className="hx-chip-row">
+          <button
+            className={`hx-chip${runtime?.mode === "standard" ? " on" : ""}`}
+            disabled={runtimeBusy}
+            onClick={() => void chooseRuntime("standard")}
+          >
+            Standard
+          </button>
+          <button
+            className={`hx-chip${runtime?.mode === "isolated" ? " on" : ""}`}
+            disabled={runtimeBusy || !runtime?.installed}
+            title={runtime?.installed ? "Alpine siap" : "pasang lingkungan dulu"}
+            onClick={() => void chooseRuntime("isolated")}
+          >
+            Isolated Linux
+          </button>
+        </div>
+
+        <div className="hx-list">
+          <div className="hx-tool">
+            <span className="hx-tool-name">Status</span>
+            <span className="hx-tool-desc">
+              {runtime?.installed
+                ? `Alpine terpasang · ${megabytes(runtime.rootfs_bytes)}`
+                : "Alpine belum dipasang"}
+              {runtime?.proot ? " · proot siap" : " · proot tidak ditemukan"}
+            </span>
+          </div>
+        </div>
+
+        {runtime?.busy && runtime.progress ? (
+          <div className="axo-update-progress">
+            <div className="axo-update-bar">
+              <span style={{ width: `${Math.max(4, runtime.progress.percent)}%` }} />
+            </div>
+            <span className="axo-update-percent">
+              {runtime.progress.message} {runtime.progress.percent}%
+            </span>
+          </div>
+        ) : null}
+
+        <div className="hx-actions">
+          <button className="hx-btn primary" disabled={runtimeBusy || runtime?.busy} onClick={() => void installRuntime()}>
+            {runtime?.installed ? "Pasang ulang" : "Install Environment"}
+          </button>
+          <button
+            className="hx-btn"
+            disabled={runtimeBusy || runtime?.busy || !runtime?.installed}
+            onClick={() => void resetRuntime()}
+          >
+            Reset
+          </button>
+        </div>
+      </div>
+
+      <div className="hx-form">
+        <div className="hx-actions" style={{ justifyContent: "space-between" }}>
+          <strong>Versi aplikasi</strong>
+          <span className={`hx-badge${updateState === "latest" ? " ok" : ""}`}>
+            {updateState === "checking"
+              ? "memeriksa…"
+              : updateState === "latest"
+                ? "terbaru"
+                : updateState === "available"
+                  ? "pembaruan tersedia"
+                  : updateState === "unknown"
+                    ? "tidak bisa memeriksa"
+                    : "siap"}
+          </span>
+        </div>
+        <p className="hx-hint" style={{ margin: 0 }}>
+          {version ? `Terpasang ${version.name} (build ${version.code})` : "Versi web — pembaruan dipasang lewat APK"}
+          {release ? ` · rilis terbaru ${release.versionName} (${formatBytes(release.size_bytes)})` : ""}
+        </p>
+        <div className="hx-actions">
+          <button className="hx-btn" disabled={updateState === "checking"} onClick={() => void checkVersion()}>
+            Periksa Pembaruan
+          </button>
+          {updateState === "available" && release ? (
+            <button className="hx-btn primary" onClick={() => setSheetOpen(true)}>
+              Perbarui Sekarang
+            </button>
+          ) : null}
+        </div>
+      </div>
+
       <div className="hx-form">
         <strong>Tentang</strong>
         <p className="hx-hint" style={{ margin: 0 }}>
@@ -367,6 +543,13 @@ export function SettingsPage({
           home: {engine?.home}
         </p>
       </div>
+
+      <UpdateSheet
+        open={sheetOpen}
+        release={release}
+        current={version?.name ?? "web"}
+        onClose={() => setSheetOpen(false)}
+      />
     </div>
   );
 }

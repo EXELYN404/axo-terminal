@@ -13,6 +13,8 @@ import { resolveLanguage, uiCopy } from "./lib/locale";
 import { axoPresence, consumeOverlayAction, usePresence } from "./lib/presence";
 import { applyMascotMotion, applyTheme, readSettings, writeSettings, type Settings } from "./lib/settings";
 import { ChatPage } from "./pages/ChatPage";
+import { UpdateSheet } from "./components/UpdateSheet";
+import { checkForUpdate, type ReleaseInfo } from "./lib/update";
 
 // Secondary tabs load on demand so the first chat paint carries less JS.
 const SkillsPage = lazy(() => import("./pages/SkillsPage").then((m) => ({ default: m.SkillsPage })));
@@ -45,6 +47,8 @@ export default function App() {
   const [previewPath, setPreviewPath] = useState<string | null>(null);
   const presence = usePresence();
   const auth = useAuth();
+  const [update, setUpdate] = useState<{ release: ReleaseInfo; current: string } | null>(null);
+  const [updateOpen, setUpdateOpen] = useState(false);
   const language = resolveLanguage(settings.language);
   const ui = uiCopy(language);
 
@@ -55,6 +59,19 @@ export default function App() {
   useEffect(() => {
     void refreshSessions();
   }, [refreshSessions]);
+
+  // One release check per launch: the prompt should not reappear mid-session.
+  useEffect(() => {
+    let alive = true;
+    void checkForUpdate().then((result) => {
+      if (!alive || !result?.available) return;
+      setUpdate({ release: result.latest, current: result.current });
+      setUpdateOpen(true);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   // What the chat can show in Live Preview: pages the agent wrote, newest first.
   const refreshPreview = useCallback(async () => {
@@ -296,6 +313,13 @@ export default function App() {
           )}
         </Suspense>
       </main>
+
+      <UpdateSheet
+        open={updateOpen}
+        release={update?.release ?? null}
+        current={update?.current ?? "web"}
+        onClose={() => setUpdateOpen(false)}
+      />
 
       <BottomNav tab={tab} onSelect={go} />
 

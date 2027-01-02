@@ -44,6 +44,9 @@ pub fn routes() -> Router<AppState> {
         .route("/api/cron/{id}", patch(toggle_job).delete(delete_job))
         .route("/api/cron/{id}/run", post(run_now))
         .route("/api/tasks", get(list_tasks))
+        .route("/api/runtime", get(read_runtime).post(write_runtime))
+        .route("/api/runtime/install", post(install_runtime))
+        .route("/api/runtime/reset", post(reset_runtime))
 }
 
 fn unauthorized(state: &AppState, headers: &HeaderMap) -> Option<Response> {
@@ -397,6 +400,101 @@ async fn read_workspace_file(State(state): State<AppState>, headers: HeaderMap, 
 }
 
 // ------------------------------------------------------------------- toolsets
+
+/// The sandbox the terminal tool uses, plus its install progress.
+async fn read_runtime(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Some(response) = unauthorized(&state, &headers) {
+        return response;
+    }
+    let runtime = axo_core::runtime::global(
+        &state.config.home,
+        state.config.runtime_mode,
+        state.config.proot.clone(),
+        state.config.rootfs_url.clone(),
+    );
+    Json(runtime.status_json()).into_response()
+}
+
+#[derive(Deserialize)]
+struct RuntimeChoice {
+    mode: Option<String>,
+}
+
+/// Switch between the device shell and Alpine; the choice outlives a restart.
+async fn write_runtime(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<RuntimeChoice>,
+) -> Response {
+    if let Some(response) = unauthorized(&state, &headers) {
+        return response;
+    }
+    let runtime = axo_core::runtime::global(
+        &state.config.home,
+        state.config.runtime_mode,
+        state.config.proot.clone(),
+        state.config.rootfs_url.clone(),
+    );
+    if let Some(raw) = body.mode.as_deref() {
+        let Some(mode) = axo_core::runtime::Mode::parse(raw) else {
+            return (StatusCode::BAD_REQUEST, "mode harus 'standard' atau 'isolated'").into_response();
+        };
+        if mode == axo_core::runtime::Mode::Isolated && !runtime.installed() {
+            return (
+                StatusCode::CONFLICT,
+                "lingkungan Isolated Linux belum dipasang; tekan Install Environment dulu",
+            )
+                .into_response();
+        }
+        if let Err(error) = runtime.set_mode(mode) {
+            return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response();
+        }
+    }
+    Json(runtime.status_json()).into_response()
+}
+
+/// Kick off the rootfs download; the UI polls `read_runtime` for the percent.
+async fn install_runtime(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Some(response) = unauthorized(&state, &headers) {
+        return response;
+    }
+    let runtime = axo_core::runtime::global(
+        &state.config.home,
+        state.config.runtime_mode,
+        state.config.proot.clone(),
+        state.config.rootfs_url.clone(),
+    );
+    if runtime.status().busy {
+        return Json(runtime.status_json()).into_response();
+    }
+    let worker = Arc::clone(&runtime);
+    tokio::spawn(async move {
+        if let Err(error) = worker.install().await {
+            eprintln!("axo: rootfs install failed: {error:#}");
+        }
+    });
+    Json(runtime.status_json()).into_response()
+}
+
+async fn reset_runtime(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Some(response) = unauthorized(&state, &headers) {
+        return response;
+    }
+    let runtime = axo_core::runtime::global(
+        &state.config.home,
+        state.config.runtime_mode,
+        state.config.proot.clone(),
+        state.config.rootfs_url.clone(),
+    );
+    if let Err(error) = runtime.reset() {
+        return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response();
+    }
+    // Isolated mode cannot outlive the environment it points at.
+    if runtime.mode() == axo_core::runtime::Mode::Isolated {
+        let _ = runtime.set_mode(axo_core::runtime::Mode::Standard);
+    }
+    Json(runtime.status_json()).into_response()
+}
 
 async fn list_tools(State(state): State<AppState>, headers: HeaderMap) -> Response {
     if let Some(response) = unauthorized(&state, &headers) {

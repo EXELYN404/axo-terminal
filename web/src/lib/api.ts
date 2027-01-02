@@ -332,6 +332,24 @@ export const api = {
     request<{ removed: boolean }>(`/api/cron/${encodeURIComponent(id)}`, { method: "DELETE" }),
   runCron: (id: string) =>
     request<{ started: string }>(`/api/cron/${encodeURIComponent(id)}/run`, { method: "POST" }),
+  runtime: () => request<RuntimeStatus>("/api/runtime"),
+  setRuntimeMode: (mode: "standard" | "isolated") =>
+    request<RuntimeStatus>("/api/runtime", post({ mode })),
+  installRuntime: () => request<RuntimeStatus>("/api/runtime/install", post({})),
+  resetRuntime: () => request<RuntimeStatus>("/api/runtime/reset", post({})),
+};
+
+export type RuntimeProgress = { phase: string; percent: number; message: string };
+
+export type RuntimeStatus = {
+  mode: "standard" | "isolated";
+  installed: boolean;
+  rootfs_bytes: number;
+  proot: string | null;
+  busy: boolean;
+  progress: RuntimeProgress | null;
+  rootfs: string;
+  url: string;
 };
 
 export type SkillInfo = {

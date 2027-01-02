@@ -240,7 +240,19 @@ impl Agent {
             memory: Arc::clone(&self.memory),
             http: crate::llm::http_client()?,
             session_id: self.session_id.clone(),
+            runtime: self.runtime_env(),
         })
+    }
+
+    /// The sandbox the terminal tool uses; one instance per process so the
+    /// install progress is visible everywhere.
+    pub fn runtime_env(&self) -> Arc<crate::runtime::Runtime> {
+        crate::runtime::global(
+            &self.config.home,
+            self.config.runtime_mode,
+            self.config.proot.clone(),
+            self.config.rootfs_url.clone(),
+        )
     }
 
     /// A one-line style directive from the UI mode picker.

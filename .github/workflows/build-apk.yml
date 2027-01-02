@@ -9,6 +9,9 @@ concurrency:
   group: apk-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: write
+
 env:
   CARGO_TERM_COLOR: always
   ANDROID_API: "26"
@@ -79,6 +82,16 @@ jobs:
       - name: Cross-compile libaxo.so
         run: bash scripts/android/build.sh
 
+      - name: Bundle proot for the Isolated Linux runtime
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq patchelf
+          bash scripts/android/fetch-proot.sh
+          # The engine loads libproot.so at runtime, so it must survive AGP's
+          # jniLibs packaging intact.
+          ls -l android-app/app/src/main/jniLibs/arm64-v8a/
+
       - name: Bundle the static shell
         run: |
           set -euo pipefail
@@ -135,6 +148,54 @@ jobs:
           cp "$apk" AXO-AGENT-arm64.apk
           ls -l AXO-AGENT-arm64.apk
           "$ANDROID_SDK_ROOT/build-tools/34.0.0/apksigner" verify --print-certs AXO-AGENT-arm64.apk | head -n 5
+
+      - name: Write version.json for in-app updates
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' > version.json
+          import hashlib, json, os, pathlib, subprocess
+          apk = pathlib.Path("AXO-AGENT-arm64.apk")
+          code = int(os.environ["AXO_VERSION_CODE"])
+          name = os.environ["AXO_VERSION_NAME"]
+          digest = hashlib.sha256(apk.read_bytes()).hexdigest()
+          changelog = subprocess.run(
+              ["git", "log", "-n", "12", "--pretty=%s"], capture_output=True, text=True
+          ).stdout.strip()
+          json.dump({
+              "versionName": name,
+              "versionCode": code,
+              "apk_url": f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/latest/download/axo-terminal-{name}.apk",
+              "size_bytes": apk.stat().st_size,
+              "sha256": digest,
+              "changelog": changelog,
+          }, os.sys.stdout, ensure_ascii=False, indent=2)
+          PY
+          cat version.json
+          {
+            echo "AXO AGENT ${AXO_VERSION_NAME}"
+            echo
+            python3 -c "import json;print(json.load(open('version.json'))['changelog'])"
+          } > release-notes.md
+        env:
+          AXO_VERSION_CODE: ${{ github.run_number }}
+          AXO_VERSION_NAME: 0.1.${{ github.run_number }}
+
+      - name: Publish the release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AXO_VERSION_NAME: 0.1.${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          tag="v${AXO_VERSION_NAME}"
+          gh release create "$tag" \
+            "AXO-AGENT-arm64.apk#axo-terminal-${AXO_VERSION_NAME}.apk" \
+            "version.json#version.json" \
+            --title "AXO AGENT ${AXO_VERSION_NAME}" \
+            --notes-file release-notes.md \
+            --latest || gh release upload "$tag" \
+            "AXO-AGENT-arm64.apk#axo-terminal-${AXO_VERSION_NAME}.apk" \
+            "version.json#version.json" --clobber
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

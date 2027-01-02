@@ -81,6 +81,9 @@ class AxoDaemonService : Service() {
         val builder = ProcessBuilder(command)
         builder.environment().apply {
             put("PATH", "${bin.absolutePath}:/system/bin:/system/xbin")
+            // The bundled proot is a native library so the loader gives it the
+            // right ABI directory; the engine copies it out before running it.
+            put("AXO_PROOT", File(applicationInfo.nativeLibraryDir, "libproot.so").absolutePath)
             put("HOME", home.absolutePath)
             put("TMPDIR", cacheDir.absolutePath)
             put("LANG", "en_US.UTF-8")
