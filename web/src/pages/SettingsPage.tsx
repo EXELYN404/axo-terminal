@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type EngineInfo, type ToolInfo } from "../lib/api";
+import { Select } from "../components/Select";
 import type { Settings } from "../lib/settings";
 
 /**
@@ -98,14 +99,18 @@ export function SettingsPage({
 
         <div className="hx-field">
           <span>Model</span>
-          <select className="hx-select" value={model} onChange={(event) => setModel(event.target.value)}>
-            <option value="">(router memilih)</option>
-            {modelOptions(engine).map((entry) => (
-              <option key={entry.model} value={entry.model}>
-                {entry.model} — {entry.label}
-              </option>
-            ))}
-          </select>
+          <Select
+            ariaLabel="Model"
+            value={model}
+            onChange={setModel}
+            options={[
+              { value: "", label: "(router memilih)" },
+              ...modelOptions(engine).map((entry) => ({
+                value: entry.model,
+                label: `${entry.model} — ${entry.label}`,
+              })),
+            ]}
+          />
         </div>
 
         <div className="hx-field">

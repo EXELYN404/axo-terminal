@@ -19,6 +19,14 @@ import { axoPresence, axoProgress } from "../lib/presence";
 import { appendDelta, readSSE } from "../lib/stream";
 import type { Settings } from "../lib/settings";
 
+/** A pool-wide 429 from AxoLLM is one line for the user, not ten upstream dumps. */
+function readableFailure(message: string) {
+  if (!message.startsWith("AxoLLM: no endpoint answered")) return message;
+  const limited = message.split("|").filter((part) => part.includes("429")).length;
+  if (limited === 0) return message;
+  return `Semua ${limited} model gratis di pool AxoLLM sedang kena batas dari jaringan ini. Coba lagi beberapa menit, atau isi API key sendiri di Settings (BYOK).`;
+}
+
 const SUGGESTIONS = [
   "Audit struktur project ini dan perbaiki bug yang ada",
   "Cari skill baru di Skills Hub dan jalankan di workspace",
@@ -328,7 +336,7 @@ export function ChatPage({
               patchMessage(assistantMessage.id, { council: councilViews });
             } else if (event.event === "error") {
               const detail = JSON.parse(event.data) as { message?: string };
-              failure = detail.message ?? "AXO AGENT could not finish that reply.";
+              failure = detail.message ? readableFailure(detail.message) : "AXO AGENT could not finish that reply.";
             }
           }
         }
