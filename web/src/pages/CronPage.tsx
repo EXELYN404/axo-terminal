@@ -1,5 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type CronJob, type CronTask } from "../lib/api";
+import { Select } from "../components/Select";
+
+const SCHEDULE_PRESETS = [
+  { value: "15", label: "Tiap 15 menit" },
+  { value: "30", label: "Tiap 30 menit" },
+  { value: "60", label: "Tiap jam" },
+  { value: "180", label: "Tiap 3 jam" },
+  { value: "360", label: "Tiap 6 jam" },
+  { value: "720", label: "Tiap 12 jam" },
+  { value: "1440", label: "Tiap hari" },
+  { value: "custom", label: "Kustom…" },
+];
 
 function when(unix: number | null) {
   if (!unix) return "belum pernah";
@@ -19,6 +31,7 @@ export function CronPage() {
   const [name, setName] = useState("");
   const [prompt, setPrompt] = useState("");
   const [minutes, setMinutes] = useState("60");
+  const [preset, setPreset] = useState("60");
   const [expanded, setExpanded] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -117,13 +130,25 @@ export function CronPage() {
           />
         </div>
         <div className="hx-field">
-          <span>Setiap (menit)</span>
-          <input
-            className="hx-input"
-            inputMode="numeric"
-            value={minutes}
-            onChange={(event) => setMinutes(event.target.value)}
+          <span>Jadwal</span>
+          <Select
+            ariaLabel="Jadwal"
+            value={preset}
+            options={SCHEDULE_PRESETS}
+            onChange={(next) => {
+              setPreset(next);
+              if (next !== "custom") setMinutes(next);
+            }}
           />
+          {preset === "custom" ? (
+            <input
+              className="hx-input"
+              inputMode="numeric"
+              aria-label="Setiap berapa menit"
+              value={minutes}
+              onChange={(event) => setMinutes(event.target.value)}
+            />
+          ) : null}
         </div>
         <div className="hx-actions">
           <button className="hx-btn primary" disabled={busy || !prompt.trim()} onClick={() => void create()}>

@@ -651,7 +651,7 @@
   z-index: 60;
   min-width: 100%;
   width: max-content;
-  max-width: min(260px, 78vw);
+  max-width: min(320px, 86vw);
   max-height: 260px;
   overflow: auto;
   margin: 0;
@@ -670,7 +670,7 @@
 
 .axo-select-menu button {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
   width: 100%;
@@ -680,8 +680,15 @@
   background: transparent;
   color: var(--ink-soft);
   font-size: 12.5px;
+  line-height: 1.35;
   text-align: left;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.axo-select-menu button > svg {
+  flex-shrink: 0;
+  margin-top: 1px;
 }
 
 .axo-select-menu button:hover {
