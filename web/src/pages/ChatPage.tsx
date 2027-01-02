@@ -27,10 +27,10 @@ const SUGGESTIONS = [
 
 function greeting() {
   const hour = new Date().getHours();
-  if (hour < 5) return "Still up?";
-  if (hour < 12) return "Good morning";
-  if (hour < 18) return "Good afternoon";
-  return "Good evening";
+  if (hour < 5) return "Axo masih bangun";
+  if (hour < 12) return "Selamat pagi";
+  if (hour < 18) return "Selamat siang";
+  return "Selamat malam";
 }
 
 export function ChatPage({
