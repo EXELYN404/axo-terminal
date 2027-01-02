@@ -4,6 +4,7 @@
 //! `web/dist` and embedded with rust-embed, so `axo serve` stays one static
 //! binary with no Node runtime on the device.
 
+mod gateway_api;
 mod hermes;
 mod muse;
 
@@ -20,6 +21,7 @@ use axum::Router;
 use rust_embed::RustEmbed;
 
 use axo_core::agent::Agent;
+use axo_core::gateway::Gateway;
 use axo_core::prompt::Platform;
 use axo_core::Config;
 
@@ -36,22 +38,34 @@ pub struct AppState {
     /// duration, so a stop that needed it could never arrive in time.
     pub cancel: Arc<AtomicBool>,
     pub started: Instant,
+    pub gateway: Arc<Gateway>,
 }
 
 pub fn router(agent: Agent, config: Arc<Config>) -> Router {
     let cancel = agent.cancel_handle();
+    let gateway = Arc::new(Gateway::new(Arc::clone(&config)));
     let state = AppState {
         agent: Arc::new(tokio::sync::Mutex::new(agent)),
         token: config.token.clone(),
         config,
         cancel,
         started: Instant::now(),
+        gateway: Arc::clone(&gateway),
     };
+    // A saved, enabled Telegram bot resumes on every start: the phone may have
+    // been rebooted and the operator expects the chat to keep working.
+    tokio::spawn(async move {
+        let settings = gateway.snapshot().await;
+        if settings.telegram.enabled && !settings.telegram.token.trim().is_empty() {
+            gateway.start_telegram();
+        }
+    });
     Router::new()
         .route("/", get(root))
         .route("/{*path}", get(asset))
         .merge(muse::routes())
         .merge(hermes::routes())
+        .merge(gateway_api::routes())
         .with_state(state)
 }
 
@@ -67,6 +81,30 @@ pub async fn serve(config: Config, bind: String) -> Result<()> {
     println!("AXO AGENT web ready on http://{bind}");
     axum::serve(listener, app).await?;
     Ok(())
+}
+
+/// Merge provider keys into `<home>/config.json` without dropping the runtime
+/// numbers that live there too.
+pub(crate) fn persist_config(home: &std::path::Path, patch: &serde_json::Value) {
+    let path = home.join("config.json");
+    let mut current: serde_json::Value = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_else(|| serde_json::json!({}));
+    let Some(target) = current.as_object_mut() else { return };
+    if let Some(patch) = patch.as_object() {
+        for (key, value) in patch {
+            if value.is_null() {
+                target.remove(key);
+            } else {
+                target.insert(key.clone(), value.clone());
+            }
+        }
+    }
+    let _ = std::fs::create_dir_all(home);
+    if let Ok(body) = serde_json::to_string_pretty(&current) {
+        let _ = std::fs::write(path, body);
+    }
 }
 
 pub(crate) fn authorized(state: &AppState, headers: &HeaderMap, query_token: Option<&str>) -> bool {

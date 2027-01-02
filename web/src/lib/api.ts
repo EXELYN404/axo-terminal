@@ -90,7 +90,40 @@ export type ChatRequest = {
   preferred_model?: string;
 };
 
+export type GatewayView = {
+  telegram: {
+    enabled: boolean;
+    allow: string[];
+    api_base: string;
+    token_set: boolean;
+    token_hint: string;
+    polling: boolean;
+  };
+  whatsapp: {
+    enabled: boolean;
+    allow: string[];
+    phone_number_id: string;
+    verify_token_set: boolean;
+    access_token_set: boolean;
+    access_token_hint: string;
+  };
+  webhook_path: string;
+};
+
+export type GatewayPatch = {
+  telegram: { enabled: boolean; token: string; allow: string[] };
+  whatsapp: {
+    enabled: boolean;
+    verify_token: string;
+    access_token: string;
+    phone_number_id: string;
+    allow: string[];
+  };
+};
+
 export const api = {
+  gateway: () => request<GatewayView>("/api/gateway"),
+  saveGateway: (body: GatewayPatch) => request<{ ok: boolean }>("/api/gateway", post(body)),
   health: () => request<Health>("/health"),
   engineStatus: () => request<EngineStatus>("/api/freellmapi/status"),
   keys: () => request<{ keys: ProviderKey[] }>("/api/freellmapi/keys"),

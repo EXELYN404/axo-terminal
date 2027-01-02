@@ -119,3 +119,53 @@ after the environment.
 
 A settings screen that only takes effect after a restart is a lie on a device
 that is supposed to run for days.
+
+## 13. A ported capability keeps Hermes' contract, and is proven by a bridge
+
+Three Hermes capabilities were missing from the AXO catalogue: `delegate_task`,
+`skill_manage` and `cronjob`. Adding them is only allowed with their schema
+copied, their semantics kept, and evidence that the Rust version behaves like
+the Python one.
+
+* `delegate_task` ships Hermes' own one-shot variant
+  (`oneshot_delegate_function`): live control (`action`, `subagent_id`,
+  `message`) and `group` are dropped, the delivery paragraph is replaced by
+  "Parallel children are joined and their results return in this tool call."
+  `scripts/dev/extract-tool-schemas.py` performs exactly that transform, so the
+  file stays derived, not hand-written.
+* `skill_manage` keeps the operations-array shape, `additionalProperties:
+  false` per action, the name rule, `delete` as the sole operation, and
+  all-or-nothing batches (`SkillJournal` restores every touched file and removes
+  every directory the batch created).
+* A child agent loses `delegate_task`, `memory` and `todo_list`
+  (`CHILD_BLOCKED_TOOLS`), matching Hermes' "children cannot call …" rule.
+
+### What rust-anything could and could not prove
+
+`rust-anything bridge` was run against the upstream modules:
+
+| module | result |
+| --- | --- |
+| `tools/memory_tool.py` | **blocked**: `fastapi` has no Rust equivalent. Its import graph reaches the HTTP app, so no bridge is produced. |
+| `tools/terminal_tool.py` | no output after 20+ minutes, with and without `--force`; the module's import-time environment probing keeps the bridge busy. |
+| `tools/input_sanitize.py` | ported earlier: 913/913 cases matched, `comparison: exact`. |
+
+So the honesty rule from §9 applies: for the two tools above the evidence is the
+schema diff (`verify-hermes-parity.py`, byte-identical) plus the Rust tests, not
+a differential run. Do not describe those ports as "verified against the Python
+implementation" until a bridge actually completes.
+
+## 14. Gateways are transports, not a second agent
+
+Telegram and WhatsApp reuse `Agent` unchanged: one session per chat, the same
+prompt, the same tools, the same memory files. A gateway may not add
+instructions to the system prompt or bypass a tool.
+
+Two consequences that are easy to get wrong:
+
+* The provider choice made in Settings must be on disk
+  (`AXO_HOME/config.json`), because a gateway turn builds its own `Agent`. A
+  gateway that silently falls back to the free pool while the UI shows BYOK is a
+  bug, not a fallback.
+* Secrets live in `AXO_HOME/gateway.json` (mode 0600) and are never returned by
+  `GET /api/gateway`; the UI only receives `token_set` plus a masked hint.
