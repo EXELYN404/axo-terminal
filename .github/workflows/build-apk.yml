@@ -131,15 +131,10 @@ jobs:
       - name: Resolve the version
         run: |
           set -euo pipefail
-          # The version name follows the newest release tag when one exists; the
-          # version code is the run number, so it only ever grows.
-          git fetch --tags --force --quiet || true
-          tag=$(git tag --list 'v*' --sort=-v:refname | head -n 1)
-          if [ -n "$tag" ]; then
-            name="${tag#v}"
-          else
-            name="0.1.${{ github.run_number }}"
-          fi
+          # Name and code both follow the run number. Taking the name from the
+          # newest tag pinned every build to the same version while the code kept
+          # growing, so the app reported "0.1.5" after an update to code 17.
+          name="0.1.${{ github.run_number }}"
           {
             echo "AXO_VERSION_NAME=$name"
             echo "AXO_VERSION_CODE=${{ github.run_number }}"
