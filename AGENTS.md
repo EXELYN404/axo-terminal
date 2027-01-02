@@ -1,0 +1,57 @@
+# AGENTS.md
+
+Notes for anyone — human or agent — working in this repository.
+
+## What this is
+
+AXO AGENT: a Rust re-implementation of [NousResearch/hermes-agent](https://github.com/NousResearch/hermes-agent).
+The intelligence (prompt text, tool schemas, memory behaviour, loop contract) is
+ported verbatim; the runtime is new. Read [`docs/INVARIANTS.md`](docs/INVARIANTS.md)
+before changing anything that touches the prompt, the schemas or the loop.
+
+## Layout
+
+```
+crates/axo-core/   engine: agent loop, prompt, tools, store, memory, compaction
+crates/axo-web/    axum server + rust-embed assets (SSE streaming)
+crates/axo/        the `axo` binary (serve, chat, version)
+assets/tools/      Hermes tool JSON Schemas, verbatim — do not edit
+assets/web/        web UI: index.html, app.css, app.js, companion-avatar.css, mascot
+scripts/dev/       extractors and the parity verifier
+docs/              parity audit and invariants
+```
+
+## Commands
+
+```bash
+cargo test                                   # 17 engine tests
+cargo build --release                        # 4.9 MB binary
+cargo run -- serve --bind 127.0.0.1:8080     # web chat
+cargo run -- chat                            # terminal chat
+python3 scripts/dev/verify-hermes-parity.py --hermes /tmp/hermes-upstream
+```
+
+## Conventions
+
+- Rust 2021, `cargo fmt` defaults, no `unsafe`.
+- Errors are `anyhow::Result`; user-visible failures become tool results, never panics.
+- Comments explain a non-obvious invariant or a deliberate trade-off. Do not
+  narrate a diff or restate the code.
+- New prompt text goes in `prompt_text.rs` only if it comes from Hermes; anything
+  AXO invents belongs in `prompt.rs` next to the block that uses it, and gets a
+  line in `docs/HERMES-PARITY.md`.
+- New tools: schema file in `assets/tools/`, executor in `tools.rs`, name in the
+  `SCHEMAS` table, and a test that the schema is a valid OpenAI function.
+- The web UI has no build step. Edit `assets/web/*` directly; rust-embed picks the
+  files up at compile time.
+
+## Testing without a network
+
+`cargo test` is offline: the store uses SQLite in memory, the tools touch temp
+directories. Only a live turn needs the network, and AxoLLM rotates across free
+endpoints by itself.
+
+## Release
+
+Version lives in `Cargo.toml` (`[workspace.package]`). Tag `vX.Y.Z`, build both
+targets, and attach the binaries.
