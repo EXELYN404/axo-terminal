@@ -160,6 +160,7 @@ body {
    those few rules are restated here unconditionally. */
 .axo-topbar {
   position: relative;
+  flex: 0 0 auto;
   display: flex;
   padding: 10px 16px 6px;
 }
@@ -172,7 +173,10 @@ body {
   margin-bottom: calc(72px + var(--tab-bottom));
 }
 
-[data-testid="chat-pane-header"] {
+.axo-thread-head[data-testid="chat-pane-header"] {
+  /* The column is a flex container: without this the header shrinks under
+     the thread and the companion overflows above the screen. */
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: 10px;
