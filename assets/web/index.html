@@ -1,83 +1,214 @@
 <!doctype html>
-<html lang="id">
+<html lang="id" data-theme="light">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#f6f1ea" />
+    <meta name="theme-color" content="#fcfcfc" />
+    <meta name="description" content="AXO AGENT — agen yang bekerja di terminal dan perangkatmu." />
     <title>AXO AGENT</title>
-    <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="/assets/companion-avatar.css" />
-    <link rel="stylesheet" href="/assets/app.css" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/assets/axo-plush.png" />
+    <link rel="stylesheet" href="/assets/muse/entry.css" />
   </head>
   <body>
-    <main class="app">
-      <header class="topbar">
-        <button class="icon-button" id="menu-button" aria-label="Percakapan">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10" /></svg>
+    <div class="axo-app-shell" id="app">
+      <header class="axo-topbar">
+        <button class="axo-icon-button" id="open-drawer" type="button" aria-label="Riwayat percakapan">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M3 6h18M3 12h18M3 18h18" />
+          </svg>
         </button>
-        <div class="brand">
-          <span class="avatar-slot">
-            <span class="companion-avatar alive working" id="brand-avatar" aria-hidden="true">
-              <span class="companion-body"></span>
-              <span class="companion-face"><i></i><i></i><b></b></span>
-              <span class="companion-headphones"></span>
-              <span class="companion-laptop"></span>
-            </span>
+        <div class="axo-topbar-controls">
+          <span class="axo-status-pill" id="status-pill" title="Status agen">
+            <strong id="status-model">AXO</strong>
+            <span id="status-text">siap</span>
           </span>
-          <div class="brand-text">
-            <h1>AXO AGENT</h1>
-            <p id="status-line">siap</p>
-          </div>
+          <button class="axo-icon-button" id="new-chat" type="button" aria-label="Percakapan baru">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+          </button>
         </div>
-        <button class="icon-button" id="new-button" aria-label="Percakapan baru">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-        </button>
       </header>
 
-      <section class="stage" id="stage">
-        <div class="hero" id="hero">
-          <div class="mascot" data-mood="calm">
-            <span class="avatar-slot">
-              <span class="companion-avatar alive" id="mascot-avatar" aria-hidden="true">
+      <main class="axo-main" id="main">
+        <div class="axo-main-inner">
+          <section class="axo-home" id="home">
+            <button class="axo-mascot-button" id="mascot" type="button" aria-label="AXO">
+              <span class="axo-mascot">
+                <span class="companion-avatar alive" id="mascot-avatar" aria-hidden="true">
+                  <span class="companion-body"></span>
+                  <span class="companion-face"><i></i><i></i><b></b></span>
+                  <span class="companion-headphones"></span>
+                  <span class="companion-laptop"></span>
+                </span>
+              </span>
+            </button>
+            <div class="axo-mascot-badge">AXO AGENT</div>
+            <p class="axo-home-title">Agen yang bekerja di perangkatmu</p>
+            <p class="axo-home-sub" id="home-sub">
+              Baca berkas, jalankan perintah, cari di web, dan ingat apa yang penting.
+            </p>
+            <div class="axo-prompt-cards" id="prompt-cards"></div>
+          </section>
+
+          <section class="axo-thread" id="thread" hidden>
+            <header class="axo-thread-head" data-testid="chat-pane-header">
+              <div class="axo-status-cluster">
+                <span class="axo-chat-avatar">
+                  <span class="axo-header-avatar">
+                    <span class="companion-avatar alive working" id="header-avatar" aria-hidden="true">
+                      <span class="companion-body"></span>
+                      <span class="companion-face"><i></i><i></i><b></b></span>
+                      <span class="companion-headphones"></span>
+                      <span class="companion-laptop"></span>
+                    </span>
+                  </span>
+                </span>
+                <span class="axo-companion-pill">
+                  <span class="axo-companion-name">AXO AGENT</span>
+                  <span class="axo-companion-sub" id="companion-sub">siap</span>
+                </span>
+              </div>
+            </header>
+            <div id="messages"></div>
+          </section>
+        </div>
+      </main>
+
+      <div class="axo-dock">
+        <form class="axo-composer" id="composer" autocomplete="off">
+          <div class="axo-mode-anchor">
+            <button class="axo-mode-toggle" id="mode-toggle" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Mode">
+              <svg id="mode-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+              </svg>
+              <span id="mode-label">Chat</span>
+              <svg class="axo-mode-chevron" id="mode-chevron" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </button>
+            <div class="axo-mode-popover" id="mode-popover" role="menu" hidden>
+              <p class="axo-mode-title">Mode</p>
+              <div id="mode-list"></div>
+            </div>
+          </div>
+          <div class="axo-composer-line">
+            <label class="axo-composer-field">
+              <textarea id="input" rows="1" placeholder="Tanya apa saja…" aria-label="Pesan"></textarea>
+            </label>
+            <div class="axo-composer-actions">
+              <button class="axo-send" id="send" type="submit" aria-label="Kirim" disabled>
+                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 19V5M5 12l7-7 7 7" />
+                </svg>
+              </button>
+              <button class="axo-send" id="stop" type="button" aria-label="Hentikan" hidden>
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true">
+                  <rect x="6" y="6" width="12" height="12" rx="2.5" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+
+      <nav class="glass-tab-bar" id="tab-bar" aria-label="Navigasi" style="--tab-index: 0; --tab-count: 5">
+        <span class="tab-selection" aria-hidden="true"></span>
+        <a href="#" data-page="chat" aria-current="page" aria-label="Chat">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+          </svg>
+        </a>
+        <a href="#" data-page="memory" aria-label="Memori">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 5a3 3 0 1 0-5.997.142 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z" />
+            <path d="M12 5a3 3 0 1 0 5.997.142 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z" />
+          </svg>
+        </a>
+        <a href="#" data-page="skills" aria-label="Skill">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3v2.6M12 18.4V21M4.6 7.4l2.3 1.3M17.1 15.3l2.3 1.3M4.6 16.6l2.3-1.3M17.1 8.7l2.3-1.3" />
+            <circle cx="12" cy="12" r="3.3" />
+          </svg>
+        </a>
+        <a href="#" data-page="todos" aria-label="Todo">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 6h11M9 12h11M9 18h11M4 6l1.2 1.2L7.5 5M4 12l1.2 1.2L7.5 11M4 18l1.2 1.2L7.5 17" />
+          </svg>
+        </a>
+        <a href="#" data-page="tools" aria-label="Alat">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14.7 6.3a4 4 0 0 1 5 5L9.9 21a2.1 2.1 0 0 1-3-3L16.7 8.3" />
+            <path d="M6.5 3.5 8 5 6.5 6.5 5 5z" />
+          </svg>
+        </a>
+      </nav>
+
+      <div class="axo-scrim" id="scrim" hidden></div>
+      <aside class="axo-drawer-panel" id="drawer" hidden aria-label="Riwayat">
+        <div class="axo-drawer-profile">
+          <span class="axo-drawer-avatar">
+            <span class="axo-header-avatar">
+              <span class="companion-avatar alive" id="drawer-avatar" aria-hidden="true">
                 <span class="companion-body"></span>
                 <span class="companion-face"><i></i><i></i><b></b></span>
                 <span class="companion-headphones"></span>
                 <span class="companion-laptop"></span>
               </span>
             </span>
-          </div>
-          <h2>Halo, aku Axo.</h2>
-          <p class="hero-sub" id="hero-sub">Tanya apa saja, atau minta aku mengerjakan sesuatu di perangkat ini.</p>
-          <div class="suggestions" id="suggestions">
-            <button data-prompt="Lihat isi direktori kerja dan ringkas isinya.">Lihat direktori kerja</button>
-            <button data-prompt="Cek versi Rust dan Node yang terpasang di mesin ini.">Cek versi perkakas</button>
-            <button data-prompt="Buat file catatan.md berisi tiga ide proyek kecil.">Buat catatan</button>
+          </span>
+          <span class="axo-drawer-copy">
+            <strong>AXO AGENT</strong>
+            <small id="drawer-workspace">lokal</small>
+          </span>
+          <button class="axo-icon-button axo-drawer-close" id="close-drawer" type="button" aria-label="Tutup">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <path d="M18 6 6 18M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+        <div class="axo-drawer-top">
+          <label class="axo-drawer-search">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.5-3.5" />
+            </svg>
+            <input type="search" id="drawer-search" placeholder="Cari percakapan" aria-label="Cari percakapan" />
+          </label>
+          <button class="axo-drawer-new" id="drawer-new" type="button">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            Percakapan baru
+          </button>
+          <div class="axo-chip-row" id="theme-row" role="group" aria-label="Tema">
+            <button class="axo-chip" data-theme-choice="light" type="button">Terang</button>
+            <button class="axo-chip" data-theme-choice="dark" type="button">Gelap</button>
           </div>
         </div>
-        <div class="thread" id="thread" hidden></div>
+        <div class="axo-drawer-scroll" id="drawer-list"></div>
+        <p class="axo-drawer-footer" id="drawer-footer">Semua data tersimpan di perangkat ini</p>
+      </aside>
+
+      <section class="axo-panel-page" id="page" hidden>
+        <div class="axo-panel-bar">
+          <button class="axo-icon-button" id="page-back" type="button" aria-label="Kembali">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m15 18-6-6 6-6" />
+            </svg>
+          </button>
+          <h2 id="page-title">Memori</h2>
+          <button class="axo-icon-button" id="page-action" type="button" aria-label="Muat ulang" hidden>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12a9 9 0 1 1-3-6.7M21 4v5h-5" />
+            </svg>
+          </button>
+        </div>
+        <div class="axo-panel-body" id="page-body"></div>
       </section>
+    </div>
 
-      <form class="composer" id="composer">
-        <label class="sr-only" for="input">Pesan</label>
-        <textarea id="input" rows="1" placeholder="Pesan" autocomplete="off"></textarea>
-        <button type="submit" id="send" aria-label="Kirim">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
-        </button>
-      </form>
-    </main>
-
-    <aside class="sheet" id="sheet" hidden>
-      <div class="sheet-head">
-        <h2>Percakapan</h2>
-        <button class="icon-button" id="sheet-close" aria-label="Tutup">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
-        </button>
-      </div>
-      <ul class="session-list" id="session-list"></ul>
-      <div class="sheet-foot" id="sheet-foot">memuat…</div>
-    </aside>
-    <div class="scrim" id="scrim" hidden></div>
-
-    <script src="/assets/app.js" defer></script>
+    <script src="/assets/app.js" type="module"></script>
   </body>
 </html>

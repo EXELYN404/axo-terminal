@@ -48,6 +48,7 @@ impl Platform {
 }
 
 #[derive(Clone, Debug)]
+#[derive(serde::Serialize)]
 pub struct SkillRow {
     pub name: String,
     pub description: String,

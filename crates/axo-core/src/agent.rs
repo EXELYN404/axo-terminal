@@ -72,6 +72,7 @@ pub struct Agent {
     summary: Option<String>,
     total_input_tokens: u64,
     total_output_tokens: u64,
+    cancel: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Agent {
@@ -95,6 +96,7 @@ impl Agent {
             summary: None,
             total_input_tokens: 0,
             total_output_tokens: 0,
+            cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         };
         agent.model = agent.config.model.clone().unwrap_or_else(|| "gpt-oss-120b".to_string());
         agent.hydrate()?;
@@ -122,6 +124,16 @@ impl Agent {
 
     pub fn session_id(&self) -> &str {
         &self.session_id
+    }
+
+    /// Shared stop switch: the web server flips it, the loop reads it.
+    pub fn cancel_handle(&self) -> Arc<std::sync::atomic::AtomicBool> {
+        Arc::clone(&self.cancel)
+    }
+
+    /// Arm the loop for the next turn.
+    pub fn reset_cancel(&self) {
+        self.cancel.store(false, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// The current in-memory window (bounded by `store::WINDOW`).
@@ -220,6 +232,10 @@ impl Agent {
 
         let mut answer = String::new();
         for _iteration in 0..self.config.max_iterations {
+            if crate::llm::cancelled(Some(&self.cancel)) {
+                on_event(AgentEvent::new(Phase::Done).detail(crate::llm::CANCELLED));
+                return Ok(answer);
+            }
             let system_prompt = self.system_prompt();
             self.maybe_compact(&system_prompt, on_event).await?;
 
@@ -252,7 +268,8 @@ impl Agent {
                 _ => {}
             };
 
-            let (completion, model) = self.llm.complete(&request, &mut sink).await?;
+            let (completion, model) =
+                self.llm.complete(&request, &mut sink, Some(&self.cancel)).await?;
             self.model = model;
 
             if completion.tool_calls.is_empty() {
@@ -270,6 +287,10 @@ impl Agent {
             ))?;
 
             for call in calls {
+                if crate::llm::cancelled(Some(&self.cancel)) {
+                    on_event(AgentEvent::new(Phase::Done).detail(crate::llm::CANCELLED));
+                    return Ok(answer);
+                }
                 let arguments = call.arguments_value();
                 on_event(
                     AgentEvent::new(Phase::Tool)

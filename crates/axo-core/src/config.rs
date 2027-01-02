@@ -23,6 +23,8 @@ pub struct Config {
     pub tools: Option<Vec<String>>,
     /// Wall-clock budget for a single tool call, seconds.
     pub tool_timeout_secs: u64,
+    /// Character budget for MEMORY.md and USER.md.
+    pub memory_limit: usize,
 }
 
 impl Default for Config {
@@ -60,6 +62,10 @@ impl Default for Config {
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(600),
+            memory_limit: std::env::var("AXO_MEMORY_LIMIT")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(4000),
         }
     }
 }
