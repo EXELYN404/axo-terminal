@@ -37,6 +37,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/memory/file", get(read_memory_file).put(write_memory_file))
         .route("/api/workspace", get(list_dir))
         .route("/api/workspace/file", get(read_workspace_file))
+        .route("/api/preview", get(list_preview))
         .route("/api/tools", get(list_tools))
         .route("/api/engine", get(engine_info).post(set_engine))
         .route("/api/cron", get(list_jobs).post(create_job))
@@ -300,7 +301,7 @@ async fn write_memory_file(
 
 // ------------------------------------------------------------------ workspace
 
-fn entry_kind(path: &FsPath) -> &'static str {
+pub(crate) fn entry_kind(path: &FsPath) -> &'static str {
     match path.extension().and_then(|value| value.to_str()).unwrap_or("").to_lowercase().as_str() {
         "md" | "markdown" => "markdown",
         "html" | "htm" => "html",
@@ -312,7 +313,7 @@ fn entry_kind(path: &FsPath) -> &'static str {
     }
 }
 
-fn safe_join(root: &FsPath, raw: &str) -> Option<PathBuf> {
+pub(crate) fn safe_join(root: &FsPath, raw: &str) -> Option<PathBuf> {
     let root = root.canonicalize().ok()?;
     let candidate = root.join(raw.trim_start_matches('/'));
     let resolved = candidate.canonicalize().ok()?;
@@ -694,4 +695,65 @@ pub fn start_scheduler(config: Arc<Config>) {
             }
         }
     });
+}
+
+// ------------------------------------------------------------------- preview
+
+/// Files the chat's Live Preview can render: pages, standalone SVG, and the
+/// markdown the workspace already uses for notes. Deep trees are capped so a
+/// phone never walks a whole checkout to fill a picker.
+fn collect_preview(dir: &FsPath, root: &FsPath, out: &mut Vec<Value>, depth: usize) {
+    const LIMIT: usize = 120;
+    const MAX_DEPTH: usize = 4;
+    if depth > MAX_DEPTH || out.len() >= LIMIT {
+        return;
+    }
+    let Ok(listing) = std::fs::read_dir(dir) else { return };
+    let mut children: Vec<PathBuf> = listing.flatten().map(|entry| entry.path()).collect();
+    children.sort();
+    for path in children {
+        if out.len() >= LIMIT {
+            return;
+        }
+        let name = path.file_name().map(|value| value.to_string_lossy().to_string()).unwrap_or_default();
+        if name.starts_with('.') || matches!(name.as_str(), "node_modules" | "target" | "dist" | "build") {
+            continue;
+        }
+        if path.is_dir() {
+            collect_preview(&path, root, out, depth + 1);
+            continue;
+        }
+        let ext = path.extension().and_then(|value| value.to_str()).unwrap_or("").to_lowercase();
+        if !matches!(ext.as_str(), "html" | "htm" | "svg" | "md") {
+            continue;
+        }
+        let meta = std::fs::metadata(&path).ok();
+        out.push(json!({
+            "path": path.strip_prefix(root).unwrap_or(&path).to_string_lossy().replace('\\', "/"),
+            "name": name,
+            "kind": if ext == "md" { "markdown" } else { "page" },
+            "size": meta.as_ref().map(|meta| meta.len()).unwrap_or(0),
+            "modified": meta
+                .and_then(|meta| meta.modified().ok())
+                .and_then(|stamp| stamp.duration_since(UNIX_EPOCH).ok())
+                .map(|delta| delta.as_secs())
+                .unwrap_or_default(),
+        }));
+    }
+}
+
+async fn list_preview(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Some(response) = unauthorized(&state, &headers) {
+        return response;
+    }
+    let root = state.config.workspace.clone();
+    let mut files = Vec::new();
+    collect_preview(&root, &root, &mut files, 0);
+    // Newest first: the page the agent just wrote is the one worth showing.
+    files.sort_by(|left, right| {
+        let left = left.get("modified").and_then(Value::as_u64).unwrap_or_default();
+        let right = right.get("modified").and_then(Value::as_u64).unwrap_or_default();
+        right.cmp(&left)
+    });
+    Json(json!({ "root": state.config.workspace_display(), "files": files })).into_response()
 }

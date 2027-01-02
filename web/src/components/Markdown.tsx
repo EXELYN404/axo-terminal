@@ -192,7 +192,7 @@ type HighlightParts = {
   oneLight: Record<string, unknown>;
 };
 
-function AxoSyntaxHighlighter({ language, code }: SyntaxHighlighterProps) {
+function AxoSyntaxHighlighter({ language, code }: Pick<SyntaxHighlighterProps, "language" | "code">) {
   const theme = useTheme();
   const lang = highlighterLanguage(language);
   const [parts, setParts] = useState<HighlightParts | null>(null);
@@ -251,6 +251,11 @@ function AxoSyntaxHighlighter({ language, code }: SyntaxHighlighterProps) {
       </Highlight>
     </div>
   );
+}
+
+/** Highlighted source outside the chat runtime (Live Preview's Code tab). */
+export function CodeBlock({ language, code }: { language: string; code: string }) {
+  return <AxoSyntaxHighlighter language={language} code={code} />;
 }
 
 function AxoInlineCode({

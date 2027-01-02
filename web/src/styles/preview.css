@@ -1,0 +1,279 @@
+/* Chat split + Live Preview, header split button, and the phone performance
+   budget. Everything here is either layout or paint; no JS libraries. */
+
+/* ---- Split container: one column on a phone, two on a wide screen ---- */
+.axo-chat-split {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.axo-chat-split > .axo-chat {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* ---- Live Preview panel ---- */
+.live-preview {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--chat-paper);
+  animation: live-preview-rise 240ms cubic-bezier(0.22, 0.8, 0.3, 1);
+  will-change: transform, opacity;
+}
+
+@keyframes live-preview-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.live-preview-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  padding: calc(env(safe-area-inset-top) + 10px) 12px 8px;
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--chat-paper);
+}
+
+.live-preview-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ink-strong);
+}
+
+.live-preview-title > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-preview-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.live-preview-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--ink-soft);
+  cursor: pointer;
+  transition: transform 120ms ease-out;
+}
+
+.live-preview-btn:active {
+  transform: scale(0.94);
+}
+
+.live-preview-picker {
+  max-width: 40vw;
+  height: 32px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--ink-soft);
+  font: inherit;
+  font-size: 12px;
+}
+
+.live-preview-wide-only {
+  display: none;
+}
+
+.live-preview-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+
+.live-preview-frame {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  background: #fff;
+}
+
+.live-preview-code,
+.live-preview-doc {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 12px 18px;
+}
+
+/* A generated page is often one very long line: wrap it so the source is
+   readable on a phone instead of a single endless row. */
+.live-preview-code pre,
+.live-preview-code code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.live-preview-empty,
+.live-preview-error {
+  margin: 16px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.live-preview-error {
+  color: var(--danger);
+}
+
+/* ---- Wide screens: the screen itself splits, chat left, preview right ---- */
+@media (min-width: 1024px) {
+  .axo-main[data-preview="true"] {
+    max-width: min(1480px, 97vw);
+  }
+
+  .axo-chat-split[data-preview="true"] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 44%);
+    gap: 6px;
+  }
+
+  .live-preview {
+    position: relative;
+    inset: auto;
+    height: auto;
+    margin: calc(env(safe-area-inset-top) + 88px) 14px calc(74px + var(--tab-bottom)) 0;
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    overflow: hidden;
+    animation: none;
+  }
+
+  .live-preview-head {
+    padding: 10px 12px 8px;
+  }
+
+  .live-preview-wide-only {
+    display: inline-flex;
+  }
+
+  /* Expanded: the preview takes the whole row, the chat steps aside. */
+  .live-preview[data-expanded="true"] {
+    position: fixed;
+    inset: calc(env(safe-area-inset-top) + 12px) 18px calc(12px + var(--tab-bottom)) 18px;
+    margin: 0;
+    z-index: 70;
+    box-shadow: 0 20px 60px rgb(0 0 0 / 22%);
+  }
+}
+
+/* ---- Header split button + the quiet "something to preview" dot ---- */
+.header-actions .header-split {
+  position: relative;
+}
+
+.header-split-dot {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--chat-paper);
+  animation: header-dot-in 220ms ease-out;
+}
+
+@keyframes header-dot-in {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* ---- Offline banner: it had no styling at all and sat over the composer ---- */
+.axo-offline-banner {
+  flex-shrink: 0;
+  margin: 0 16px 4px;
+  padding: 7px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, #f59e0b 20%, var(--chat-paper));
+  color: var(--ink-strong);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+/* ---- Phone performance budget -------------------------------------------
+   Blur is the most expensive thing this UI does on a WebView: every blurred
+   surface re-reads the layer behind it on each scroll frame. On a narrow
+   screen the glass becomes a solid tint of the same colour. */
+@media (max-width: 900px) {
+  .glass-tab-bar,
+  .glass-button,
+  .chat-composer,
+  .hx-composer-panel,
+  .companion-avatar {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .glass-tab-bar,
+  .chat-composer,
+  .glass-button {
+    background: var(--surface-solid);
+  }
+
+  /* One soft shadow instead of a stacked pair, and no drop-shadow on the
+     mascot art: both are re-rasterised on every animation frame. */
+  .axo-mascot {
+    filter: none;
+  }
+
+}
+
+/* Paused while the tab is hidden or the thread is scrolling fast. */
+html[data-axo-pause="true"] .axo-app *,
+html[data-axo-pause="true"] .axo-app *::before,
+html[data-axo-pause="true"] .axo-app *::after {
+  animation-play-state: paused !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-preview,
+  .header-split-dot {
+    animation: none;
+  }
+
+  .tab-selection {
+    transition: none;
+  }
+}

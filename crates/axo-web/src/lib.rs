@@ -62,6 +62,7 @@ pub fn router(agent: Agent, config: Arc<Config>) -> Router {
     });
     Router::new()
         .route("/", get(root))
+        .route("/preview/{*path}", get(preview))
         .route("/{*path}", get(asset))
         .merge(muse::routes())
         .merge(hermes::routes())
@@ -200,4 +201,37 @@ async fn asset(
         }
     }
     StatusCode::NOT_FOUND.into_response()
+}
+
+/// Serve a workspace file to the chat's Live Preview iframe.
+///
+/// The iframe cannot set an Authorization header, so the token may arrive as
+/// `?token=` (the same rule `authorized` already applies to `/`). Everything is
+/// confined to the workspace root: the preview is a view of the agent's own
+/// files, not a second file server.
+async fn preview(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    axum::extract::Path(path): axum::extract::Path<String>,
+    axum::extract::Query(query): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    let provided = query.get("token").map(|value| value.as_str());
+    if !authorized(&state, &headers, provided) {
+        return (StatusCode::UNAUTHORIZED, "AXO AGENT: token required (?token=…)").into_response();
+    }
+    let Some(resolved) = hermes::safe_join(&state.config.workspace, &path) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let file = if resolved.is_dir() { resolved.join("index.html") } else { resolved };
+    let Ok(bytes) = std::fs::read(&file) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let name = file.to_string_lossy().to_string();
+    let mut response = ([(header::CONTENT_TYPE, content_type(&name))], bytes).into_response();
+    // The agent rewrites these files while the panel is open; a stale page is
+    // worse than a reload.
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
 }

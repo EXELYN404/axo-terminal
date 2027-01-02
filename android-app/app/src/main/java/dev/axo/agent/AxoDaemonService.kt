@@ -29,6 +29,12 @@ class AxoDaemonService : Service() {
                 context.startService(intent)
             }
         }
+
+        /** Restart after the workspace moved, so the engine picks the new path. */
+        fun restart(context: Context) {
+            context.stopService(Intent(context, AxoDaemonService::class.java))
+            start(context)
+        }
     }
 
     private var process: Process? = null
@@ -61,7 +67,7 @@ class AxoDaemonService : Service() {
             return
         }
         val home = File(filesDir, "axo").apply { mkdirs() }
-        val workspace = File(filesDir, "workspace").apply { mkdirs() }
+        val workspace = AxoPrefs.workspace(this)
         val bin = File(filesDir, "bin").apply { mkdirs() }
         installShell(bin)
 

@@ -1,8 +1,10 @@
-import { Plus } from "lucide-react";
+import { PanelRight } from "lucide-react";
 import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import type { ModeId, Session } from "../shared/types";
 import { BottomNav, TABS, type TabId } from "./components/BottomNav";
 import { HistoryDrawer } from "./components/HistoryDrawer";
+import { LivePreview } from "./components/LivePreview";
+import { api, type PreviewFile } from "./lib/api";
 import { CompanionAvatar } from "./components/Mascot";
 import { AuthGateScreen } from "./components/AuthGateScreen";
 import { useAuth } from "./lib/auth";
@@ -38,6 +40,9 @@ export default function App() {
   const [chatKey, setChatKey] = useState(0);
   const [seed, setSeed] = useState<string | null>(null);
   const [chatEmpty, setChatEmpty] = useState(true);
+  const [previewFiles, setPreviewFiles] = useState<PreviewFile[]>([]);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewPath, setPreviewPath] = useState<string | null>(null);
   const presence = usePresence();
   const auth = useAuth();
   const language = resolveLanguage(settings.language);
@@ -50,6 +55,26 @@ export default function App() {
   useEffect(() => {
     void refreshSessions();
   }, [refreshSessions]);
+
+  // What the chat can show in Live Preview: pages the agent wrote, newest first.
+  const refreshPreview = useCallback(async () => {
+    try {
+      const listing = await api.preview();
+      setPreviewFiles(listing.files);
+      setPreviewPath((current) =>
+        current && listing.files.some((file) => file.path === current)
+          ? current
+          : (listing.files[0]?.path ?? null),
+      );
+    } catch {
+      /* the engine may still be starting; the next turn retries */
+    }
+  }, []);
+
+  useEffect(() => {
+    if (tab !== "chat") return;
+    void refreshPreview();
+  }, [tab, refreshPreview]);
 
   useEffect(() => {
     applyTheme(settings.theme);
@@ -175,7 +200,10 @@ export default function App() {
       className="companion-shell muse-shell axo-app"
       data-working={mascotWorking ? "true" : undefined}
     >
-      <main className={`companion-main axo-main ${chatVisible ? "chat-page" : "content-page"}`}>
+      <main
+        className={`companion-main axo-main ${chatVisible ? "chat-page" : "content-page"}`}
+        data-preview={previewOpen ? "true" : "false"}
+      >
         <header className="companion-header axo-header">
           <button
             type="button"
@@ -211,20 +239,28 @@ export default function App() {
               </span>
             </div>
           ) : null}
-          <div className="header-actions">
-            <button
-              type="button"
-              className="glass-button header-right"
-              aria-label="New session"
-              onClick={startNewChat}
-            >
-              <Plus size={20} strokeWidth={2} />
-            </button>
-          </div>
+          {chatVisible ? (
+            <div className="header-actions">
+              <button
+                type="button"
+                className="glass-button header-right header-split"
+                aria-label={previewOpen ? "Hide live preview" : "Show live preview"}
+                aria-pressed={previewOpen}
+                data-ready={previewFiles.length > 0 ? "true" : "false"}
+                onClick={() => setPreviewOpen((open) => !open)}
+              >
+                <PanelRight size={19} strokeWidth={1.9} />
+                {previewFiles.length > 0 && !previewOpen ? (
+                  <span className="header-split-dot" aria-hidden="true" />
+                ) : null}
+              </button>
+            </div>
+          ) : null}
         </header>
 
         <Suspense fallback={null}>
           {tab === "chat" ? (
+            <div className="axo-chat-split" data-preview={previewOpen ? "true" : "false"}>
             <ChatPage
               key={`chat-${chatKey}`}
               settings={settings}
@@ -238,7 +274,17 @@ export default function App() {
               onEmptyChange={setChatEmpty}
               onOpenActions={() => undefined}
               actionsLabel={ui.actionsLabel}
+              onTurnFinished={refreshPreview}
             />
+            {previewOpen ? (
+              <LivePreview
+                files={previewFiles}
+                active={previewPath}
+                onActive={setPreviewPath}
+                onClose={() => setPreviewOpen(false)}
+              />
+            ) : null}
+            </div>
           ) : (
             <div className="axo-scroll companion-content">
               {tab === "skills" ? <SkillsPage /> : null}

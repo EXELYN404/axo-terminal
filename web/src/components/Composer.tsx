@@ -110,26 +110,6 @@ export function Composer({
           if (!streaming) onSend();
         }}
       >
-        <button
-          type="button"
-          className="composer-chip"
-          aria-label="Provider and model"
-          title={engine ? `${engine.label} · ${engine.model}` : "Provider"}
-          onClick={() => setPanel(panel === "model" ? null : "model")}
-        >
-          <Cpu size={14} strokeWidth={1.9} />
-          <span>{engine ? engine.label : "…"}</span>
-        </button>
-        <button
-          type="button"
-          className="composer-chip"
-          aria-label="Active toolsets"
-          title={engine ? `${engine.tools} tools aktif` : "Toolsets"}
-          onClick={() => setPanel(panel === "tools" ? null : "tools")}
-        >
-          <Wrench size={14} strokeWidth={1.9} />
-          <span>{engine ? engine.tools : "…"}</span>
-        </button>
         <textarea
           ref={field}
           rows={1}
@@ -145,25 +125,53 @@ export function Composer({
             }
           }}
         />
-        {streaming ? (
+        {/* Controls sit under the field so the text keeps the full width and
+            starts at the left edge, the way a phone keyboard expects. */}
+        <div className="composer-bar">
           <button
             type="button"
-            className="composer-action composer-send"
-            aria-label="Stop generating"
-            onClick={onStop}
+            className="composer-chip"
+            aria-label="Provider and model"
+            title={engine ? `${engine.label} · ${engine.model}` : "Provider"}
+            onClick={() => setPanel(panel === "model" ? null : "model")}
           >
-            <Square size={14} fill="currentColor" strokeWidth={0} />
+            <Cpu size={14} strokeWidth={1.9} />
+            <span>{engine ? engine.label : "…"}</span>
           </button>
-        ) : (
           <button
-            type="submit"
-            className="composer-action composer-send"
-            aria-label="Send message"
-            disabled={!value.trim()}
+            type="button"
+            className="composer-chip"
+            aria-label="Active toolsets"
+            title={engine ? `${engine.tools} tools aktif` : "Toolsets"}
+            onClick={() => setPanel(panel === "tools" ? null : "tools")}
           >
-            <ArrowUp size={20} strokeWidth={2.6} />
+            <Wrench size={14} strokeWidth={1.9} />
+            <span>{engine ? engine.tools : "…"}</span>
           </button>
-        )}
+          <span className="composer-spacer" />
+          <span className="composer-hint" aria-hidden="true">
+            Enter kirim · Shift+Enter baris baru
+          </span>
+          {streaming ? (
+            <button
+              type="button"
+              className="composer-action composer-send"
+              aria-label="Stop generating"
+              onClick={onStop}
+            >
+              <Square size={14} fill="currentColor" strokeWidth={0} />
+            </button>
+          ) : (
+            <button
+              type="submit"
+              className="composer-action composer-send"
+              aria-label="Send message"
+              disabled={!value.trim()}
+            >
+              <ArrowUp size={20} strokeWidth={2.6} />
+            </button>
+          )}
+        </div>
       </form>
     </div>
   );

@@ -358,7 +358,7 @@ export function SettingsPage({
       <div className="hx-form">
         <strong>Tentang</strong>
         <p className="hx-hint" style={{ margin: 0 }}>
-          AXO AGENT {engine?.version ?? ""} · mesin Hermes Agent dalam Rust
+          AXO AGENT {engine?.version ?? ""} · agen lokal di perangkat Anda
         </p>
         <p className="hx-hint" style={{ margin: 0 }}>
           workspace: {engine?.workspace}

@@ -315,6 +315,7 @@ export const api = {
     request<WorkspaceListing>(`/api/workspace?path=${encodeURIComponent(path)}`),
   workspaceFile: (path: string) =>
     request<WorkspaceFile>(`/api/workspace/file?path=${encodeURIComponent(path)}`),
+  preview: () => request<PreviewListing>("/api/preview"),
   tools: () => request<{ count: number; tools: ToolInfo[] }>("/api/tools"),
   engine: () => request<EngineInfo>("/api/engine"),
   applyEngine: (body: { model?: string; api_key?: string; base_url?: string }) =>
@@ -362,6 +363,16 @@ export type WorkspaceEntry = {
 export type WorkspaceListing = { path: string; root: string; entries: WorkspaceEntry[] };
 
 export type WorkspaceFile = { path: string; content: string; kind: string; binary: boolean };
+
+export type PreviewFile = {
+  path: string;
+  name: string;
+  kind: "page" | "markdown";
+  size: number;
+  modified: number;
+};
+
+export type PreviewListing = { root: string; files: PreviewFile[] };
 
 export type ToolInfo = { name: string; description: string; parameters: unknown };
 

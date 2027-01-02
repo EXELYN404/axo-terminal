@@ -38,7 +38,12 @@
   --scrim: rgb(0 0 0 / 28%);
   --drawer-bg: #fcfcfc;
   --danger: #c93c3c;
+  --ok: #16a34a;
   --tab-bottom: max(20px, calc(env(safe-area-inset-bottom) - 13px));
+  /* Solid stand-ins for the glass surfaces: the mobile WebView drops the blur
+     and paints these instead. */
+  --surface-solid: #f7f7f7;
+  --surface-solid-2: #ffffff;
 }
 
 :root[data-theme="dark"] {
@@ -75,4 +80,7 @@
   --scrim: rgb(0 0 0 / 55%);
   --drawer-bg: #000000;
   --danger: #ff6b6b;
+  --ok: #4ade80;
+  --surface-solid: #2c2c2e;
+  --surface-solid-2: #1c1c1e;
 }
