@@ -457,7 +457,7 @@ fn memory(args: &Value, shared: &Shared) -> Result<String> {
     reports.push(format!(
         "{}: {used}/{} chars, {} entries.",
         target.file_name(),
-        shared.memory.limit,
+        shared.memory.limit(),
         crate::memory::entries(&shared.memory.read(target)).len()
     ));
     Ok(reports.join("\n"))

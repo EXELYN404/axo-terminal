@@ -1,141 +1,71 @@
-// AXO AGENT web client. One file, no build step: the shell mirrors Axo's
-// screens (drawer, home, thread, composer, floating tab bar) and every tab
-// talks to a real endpoint on the Rust server.
+// AXO AGENT web console. One file, no build step. Every panel reads and
+// writes through the same endpoints the CLI uses, so nothing here duplicates
+// agent logic: this is a surface, not a second engine.
 
 const TOKEN = new URLSearchParams(location.search).get("token") || localStorage.getItem("axo.token") || "";
 if (TOKEN) localStorage.setItem("axo.token", TOKEN);
 
-const els = {
-  main: document.getElementById("main"),
-  home: document.getElementById("home"),
-  thread: document.getElementById("thread"),
-  messages: document.getElementById("messages"),
-  input: document.getElementById("input"),
-  composer: document.getElementById("composer"),
-  send: document.getElementById("send"),
-  stop: document.getElementById("stop"),
-  statusModel: document.getElementById("status-model"),
-  statusText: document.getElementById("status-text"),
-  companionSub: document.getElementById("companion-sub"),
-  promptCards: document.getElementById("prompt-cards"),
-  modeToggle: document.getElementById("mode-toggle"),
-  modeLabel: document.getElementById("mode-label"),
-  modeChevron: document.getElementById("mode-chevron"),
-  modePopover: document.getElementById("mode-popover"),
-  modeList: document.getElementById("mode-list"),
-  drawer: document.getElementById("drawer"),
-  scrim: document.getElementById("scrim"),
-  drawerList: document.getElementById("drawer-list"),
-  drawerSearch: document.getElementById("drawer-search"),
-  drawerWorkspace: document.getElementById("drawer-workspace"),
-  page: document.getElementById("page"),
-  pageTitle: document.getElementById("page-title"),
-  pageBody: document.getElementById("page-body"),
-  pageAction: document.getElementById("page-action"),
-  tabBar: document.getElementById("tab-bar"),
+const $ = (id) => document.getElementById(id);
+const el = {
+  app: document.querySelector(".app"),
+  thread: $("thread"),
+  input: $("input"),
+  send: $("send"),
+  stop: $("stop"),
+  hint: $("composer-hint"),
+  statusLeft: $("status-left"),
+  statusTokens: $("status-tokens"),
+  statusMeter: $("status-meter"),
+  railDot: $("rail-dot"),
+  railStatus: $("rail-status"),
+  railWorkspace: $("rail-workspace"),
+  railList: $("session-list"),
+  search: $("search"),
+  title: $("session-title"),
+  meta: $("session-meta"),
+  modelName: $("model-name"),
+  panel: $("panel"),
+  tabs: $("tabs"),
+  scrim: $("scrim"),
+  toast: $("toast"),
 };
 
-const state = {
-  phase: "idle",
+const S = {
   sessions: [],
+  session: "",
+  messages: [],
+  tools: [],
   models: [],
   model: "",
-  session: "",
-  page: "chat",
-  mode: "chat",
-  memoryTab: "memory",
+  provider: "",
+  platform: "",
+  usage: { input: 0, output: 0 },
+  context: { used: 0, limit: 0 },
+  workspace: "",
+  home: "",
+  settings: null,
+  memory: { memory: "", user: "", limit: 4000 },
+  soul: "",
   skills: [],
   skillOpen: null,
   todos: [],
-  tools: [],
-  usage: { input: 0, output: 0 },
-  context: { used: 0, limit: 128000 },
-  workspace: "",
+  panel: "overview",
+  queue: [],
+  memoryTab: "memory",
+  phase: "idle",
+  filter: "",
 };
 
-// Muse's composer modes: each one appends a short instruction to the message.
-// Chat sends it untouched.
-const MODES = [
-  { id: "chat", label: "Chat", hint: "Kirim apa adanya", icon: "chat", instruction: "" },
-  {
-    id: "document",
-    label: "Dokumen",
-    hint: "Judul, bagian, dan daftar",
-    icon: "document",
-    instruction:
-      "Answer as a structured document: start with a title, then headed sections with prose and lists.",
-  },
-  {
-    id: "research",
-    label: "Riset",
-    hint: "Temuan, bukti, pertanyaan terbuka",
-    icon: "research",
-    instruction:
-      "Answer as a research brief: findings first, then evidence with sources, then open questions.",
-  },
-  {
-    id: "coding",
-    label: "Koding",
-    hint: "Berkas, perubahan, cara uji",
-    icon: "coding",
-    instruction:
-      "Answer as a coding task: show the exact files and code changes, then how to verify them.",
-  },
-  {
-    id: "slides",
-    label: "Slide",
-    hint: "Satu judul per slide, maksimal lima poin",
-    icon: "slides",
-    instruction:
-      "Answer as slide content: one heading per slide with at most five short bullets and no images.",
-  },
-  {
-    id: "spreadsheet",
-    label: "Tabel",
-    hint: "Baris tajuk, satu catatan per baris",
-    icon: "spreadsheet",
-    instruction:
-      "Answer as a table: header row first, one record per row, and no prose outside a short note.",
-  },
-];
-
-const MODE_ICONS = {
-  chat: '<path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />',
-  document: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5M9 13h6M9 17h4" />',
-  research: '<circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" />',
-  coding: '<path d="m9 8-4 4 4 4M15 8l4 4-4 4" />',
-  slides: '<rect x="3" y="4" width="18" height="12" rx="2" /><path d="M12 16v4M8 20h8" />',
-  spreadsheet: '<rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 10h18M3 15h18M9 4v16" />',
-};
-
-function applyMode(mode, message) {
-  const definition = MODES.find((entry) => entry.id === mode);
-  const trimmed = message.trim();
-  if (!definition || !definition.instruction || !trimmed || trimmed.startsWith("/")) return message;
-  return `${message}\n\n${definition.instruction}`;
-}
-
-const PROMPTS = [
-  { title: "Lihat isi direktori kerja", sub: "terminal" },
-  { title: "Ringkas README di direktori ini", sub: "read_file" },
-  { title: "Cari kabar terbaru soal Rust", sub: "web_search" },
-  { title: "Ingat: saya suka jawaban singkat", sub: "memory" },
-];
-
-const PHASE_COPY = {
+const PHASE_TEXT = {
   idle: "siap",
-  thinking: "berpikir…",
-  streaming: "menulis…",
-  tool: "menjalankan alat…",
+  thinking: "berpikir",
+  tool: "menjalankan alat",
+  streaming: "menulis",
   done: "selesai",
-  error: "gagal",
+  error: "galat",
 };
 
-const GROUP_LABEL = { today: "Hari ini", yesterday: "Kemarin", week: "Pekan ini", earlier: "Sebelumnya" };
-const PAGE_TITLE = { memory: "Memori", skills: "Skill", todos: "Todo", tools: "Alat & sesi" };
-const DAY = 86_400_000;
-
-/* ------------------------------------------------------------------ utils */
+// ── transport ──────────────────────────────────────────────────────────
 
 async function api(path, options = {}) {
   const response = await fetch(path, {
@@ -154,12 +84,19 @@ async function api(path, options = {}) {
   return type.includes("json") ? response.json() : response.text();
 }
 
-function escapeHtml(text) {
-  return String(text ?? "").replace(
-    /[&<>"']/g,
-    (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char],
-  );
+function toast(message) {
+  el.toast.textContent = message;
+  el.toast.hidden = false;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => {
+    el.toast.hidden = true;
+  }, 2400);
 }
+
+// ── markdown (small, deliberate subset) ────────────────────────────────
+
+const escapeHtml = (text) =>
+  String(text ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 function inline(text) {
   return escapeHtml(text)
@@ -169,204 +106,363 @@ function inline(text) {
     .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>');
 }
 
-function render(text) {
+function markdown(text) {
   const lines = String(text ?? "").split("\n");
   const out = [];
   let list = null;
-  let fence = false;
-  let code = [];
+  let fence = null;
+  let buffer = [];
 
-  const closeList = () => {
+  const flushList = () => {
     if (list) {
-      out.push(`</${list}>`);
+      out.push(`<${list}>${buffer.join("")}</${list}>`);
       list = null;
+      buffer = [];
+    }
+  };
+  const flushParagraph = () => {
+    if (buffer.length) {
+      out.push(`<p>${buffer.join(" ")}</p>`);
+      buffer = [];
     }
   };
 
-  for (const line of lines) {
-    if (fence) {
-      if (line.startsWith("```")) {
-        out.push(`<pre><code>${escapeHtml(code.join("\n"))}</code></pre>`);
-        fence = false;
-        code = [];
+  for (const raw of lines) {
+    const line = raw.replace(/\s+$/, "");
+    const fenceMatch = line.match(/^```(\w*)\s*$/);
+    if (fence !== null) {
+      if (fenceMatch) {
+        out.push(`<pre><code>${escapeHtml(fence.join("\n"))}</code></pre>`);
+        fence = null;
       } else {
-        code.push(line);
+        fence.push(raw);
       }
       continue;
     }
-    if (line.startsWith("```")) {
-      closeList();
-      fence = true;
+    if (fenceMatch) {
+      flushParagraph();
+      flushList();
+      fence = [];
       continue;
     }
     if (!line.trim()) {
-      closeList();
+      flushParagraph();
+      flushList();
       continue;
     }
-    const heading = /^(#{1,3})\s+(.*)$/.exec(line);
+    const heading = line.match(/^(#{1,4})\s+(.*)$/);
     if (heading) {
-      closeList();
-      const level = heading[1].length;
+      flushParagraph();
+      flushList();
+      const level = Math.min(heading[1].length + 1, 4);
       out.push(`<h${level}>${inline(heading[2])}</h${level}>`);
       continue;
     }
-    const bullet = /^\s*[-*+]\s+(.*)$/.exec(line);
-    if (bullet) {
-      if (list !== "ul") {
-        closeList();
-        out.push("<ul>");
-        list = "ul";
-      }
-      out.push(`<li>${inline(bullet[1])}</li>`);
-      continue;
-    }
-    const ordered = /^\s*\d+[.)]\s+(.*)$/.exec(line);
-    if (ordered) {
-      if (list !== "ol") {
-        closeList();
-        out.push("<ol>");
-        list = "ol";
-      }
-      out.push(`<li>${inline(ordered[1])}</li>`);
-      continue;
-    }
-    if (line.startsWith(">")) {
-      closeList();
+    if (/^>\s?/.test(line)) {
+      flushParagraph();
+      flushList();
       out.push(`<blockquote>${inline(line.replace(/^>\s?/, ""))}</blockquote>`);
       continue;
     }
-    closeList();
-    out.push(`<p>${inline(line)}</p>`);
+    const bullet = line.match(/^\s*[-*+]\s+(.*)$/);
+    if (bullet) {
+      flushParagraph();
+      if (list !== "ul") {
+        flushList();
+        list = "ul";
+      }
+      buffer.push(`<li>${inline(bullet[1])}</li>`);
+      continue;
+    }
+    const ordered = line.match(/^\s*\d+[.)]\s+(.*)$/);
+    if (ordered) {
+      flushParagraph();
+      if (list !== "ol") {
+        flushList();
+        list = "ol";
+      }
+      buffer.push(`<li>${inline(ordered[1])}</li>`);
+      continue;
+    }
+    flushList();
+    buffer.push(inline(line));
   }
-  closeList();
-  if (fence) out.push(`<pre><code>${escapeHtml(code.join("\n"))}</code></pre>`);
+  if (fence !== null) out.push(`<pre><code>${escapeHtml(fence.join("\n"))}</code></pre>`);
+  flushParagraph();
+  flushList();
   return out.join("");
 }
 
-// Catalogue entries arrive as "id|Label"; the chip shows the label.
-function shortModel(name) {
-  if (!name) return "model";
-  const [id, label] = String(name).split("|");
-  const tail = label || id.split("/").pop();
-  return tail.length > 22 ? `${tail.slice(0, 21)}…` : tail;
-}
+// ── state loading ──────────────────────────────────────────────────────
 
-/* -------------------------------------------------------------- companion */
-
-function setPhase(phase, detail) {
-  state.phase = phase;
-  const working = phase === "thinking" || phase === "streaming" || phase === "tool";
-  document.querySelectorAll(".companion-avatar").forEach((avatar) => {
-    avatar.classList.toggle("working", working);
-    avatar.classList.toggle("alive", !working);
+async function loadState() {
+  const data = await api("/api/state");
+  Object.assign(S, {
+    sessions: data.sessions || [],
+    session: data.session || "",
+    model: data.model || "",
+    provider: data.provider || "",
+    platform: data.platform || "",
+    usage: data.usage || { input: 0, output: 0 },
+    context: data.context || { used: 0, limit: 0 },
+    workspace: data.workspace || "",
   });
-  const copy = detail || PHASE_COPY[phase] || "siap";
-  els.statusText.textContent = copy;
-  if (els.companionSub) els.companionSub.textContent = copy;
-  els.stop.hidden = !working;
-  els.send.hidden = working;
+  el.modelName.textContent = S.model || "model";
+  el.railWorkspace.textContent = S.workspace;
+  el.railWorkspace.title = S.workspace;
+  renderRail();
+  renderStatus();
 }
 
-/* ----------------------------------------------------------------- thread */
-
-function showThread(visible) {
-  els.home.hidden = visible;
-  els.thread.hidden = !visible;
+async function loadMessages() {
+  const data = await api("/api/messages");
+  S.messages = data.messages || [];
+  renderThread();
+  renderHeaderMeta();
 }
 
-function scrollToEnd(force = false) {
-  const nearBottom = els.main.scrollHeight - els.main.scrollTop - els.main.clientHeight < 180;
-  if (force || nearBottom) {
-    requestAnimationFrame(() => {
-      els.main.scrollTop = els.main.scrollHeight;
-    });
+async function loadModels() {
+  const data = await api("/api/models");
+  S.models = data.models || [];
+  S.model = data.current || S.model;
+  S.provider = data.provider || S.provider;
+}
+
+async function loadTools() {
+  const data = await api("/api/tools");
+  S.tools = data.tools || [];
+}
+
+async function loadMemory() {
+  S.memory = await api("/api/memory");
+  const soul = await api("/api/soul");
+  S.soul = soul.body || "";
+}
+
+async function loadSkills() {
+  const data = await api("/api/skills");
+  S.skills = data.skills || [];
+}
+
+async function loadTodos() {
+  const data = await api("/api/todos");
+  S.todos = data.todos || [];
+}
+
+async function loadSettings() {
+  S.settings = await api("/api/settings");
+}
+
+// ── render: rail ───────────────────────────────────────────────────────
+
+const DAY = 86_400_000;
+
+function groupLabel(timestamp) {
+  const then = new Date(timestamp * 1000);
+  const now = new Date();
+  const days = Math.floor((new Date(now.toDateString()) - new Date(then.toDateString())) / DAY);
+  if (days <= 0) return "Hari ini";
+  if (days === 1) return "Kemarin";
+  if (days < 7) return "Pekan ini";
+  return "Sebelumnya";
+}
+
+function renderRail() {
+  const filter = S.filter.trim().toLowerCase();
+  const sessions = filter
+    ? S.sessions.filter((s) => `${s.title || ""} ${s.id}`.toLowerCase().includes(filter))
+    : S.sessions;
+
+  if (!sessions.length) {
+    el.railList.innerHTML = `<p class="rail-empty">${filter ? "Tidak ada yang cocok." : "Belum ada percakapan."}</p>`;
+    return;
   }
+
+  let html = "";
+  let group = "";
+  for (const session of sessions) {
+    const label = groupLabel(session.updated_at || session.created_at || 0);
+    if (label !== group) {
+      group = label;
+      html += `<div class="rail-group">${label}</div>`;
+    }
+    const active = session.id === S.session ? " active" : "";
+    const title = session.title || "Tanpa judul";
+    const count = session.messages ?? 0;
+    html += `
+      <button class="rail-item${active}" data-act="open" data-id="${escapeHtml(session.id)}" type="button">
+        <span class="rail-item-text">
+          <span class="rail-item-title">${escapeHtml(title)}</span>
+          <span class="rail-item-meta">${count} pesan</span>
+        </span>
+      </button>`;
+  }
+  el.railList.innerHTML = html;
 }
 
-function addUserBubble(text) {
-  const row = document.createElement("div");
-  row.className = "axo-row";
-  row.dataset.role = "user";
-  const bubble = document.createElement("article");
-  bubble.className = "axo-bubble-user mt-6";
-  bubble.innerHTML = render(text);
-  row.append(bubble);
-  els.messages.append(row);
-  showThread(true);
-  scrollToEnd(true);
-  return bubble;
+// ── render: header + status ────────────────────────────────────────────
+
+function renderHeaderMeta() {
+  const userMessages = S.messages.filter((m) => m.role === "user").length;
+  const toolCalls = S.messages.filter((m) => m.role === "tool").length;
+  const title = S.sessions.find((s) => s.id === S.session)?.title;
+  el.title.textContent = title || "Percakapan baru";
+  el.meta.textContent = S.messages.length
+    ? `${userMessages} permintaan · ${toolCalls} tool · ${S.model || "model"}`
+    : "belum ada pesan";
 }
 
-function addAgentBubble() {
-  const row = document.createElement("div");
-  row.className = "axo-row";
-  row.dataset.role = "agent";
-  const bubble = document.createElement("article");
-  bubble.className = "axo-bubble-assistant mt-6";
-  bubble.innerHTML = '<span class="axo-typing"><i></i><i></i><i></i></span>';
-  row.append(bubble);
-  els.messages.append(row);
-  showThread(true);
-  scrollToEnd();
-  return bubble;
+function renderStatus() {
+  const { input, output } = S.usage;
+  el.statusTokens.textContent = `${formatNumber(input)} masuk · ${formatNumber(output)} keluar`;
+  const pct = S.context.limit ? Math.min(100, Math.round((S.context.used / S.context.limit) * 100)) : 0;
+  el.statusMeter.style.width = `${pct}%`;
+  el.statusMeter.classList.toggle("hot", pct >= 70);
+  el.statusMeter.parentElement.title = `Konteks ${formatNumber(S.context.used)} / ${formatNumber(S.context.limit)} token (${pct}%)`;
+  el.statusLeft.textContent = PHASE_TEXT[S.phase] || "siap";
+  el.railStatus.textContent = PHASE_TEXT[S.phase] || "siap";
+  el.railDot.className = `dot${S.phase === "idle" ? "" : S.phase === "error" ? " err" : " busy"}`;
 }
 
-function addToolCard(tool, detail) {
-  let card = els.messages.querySelector(`[data-tool="${CSS.escape(tool)}"]`);
-  if (!card) {
-    const row = document.createElement("div");
-    row.className = "axo-row";
-    row.dataset.role = "agent";
-    card = document.createElement("div");
-    card.className = "axo-tool-card";
-    card.dataset.state = "running";
-    card.dataset.tool = tool;
-    card.innerHTML = `
-      <button class="axo-tool-head" type="button">
-        <span class="axo-tool-dot"></span>
-        <strong></strong>
-        <span></span>
+const formatNumber = (value) => {
+  const n = Number(value) || 0;
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
+  return String(n);
+};
+
+function setPhase(phase) {
+  S.phase = phase;
+  const running = phase !== "idle" && phase !== "done" && phase !== "error";
+  el.send.hidden = running;
+  el.stop.hidden = !running;
+  el.input.placeholder = running ? "Antrekan pesan berikutnya…" : "Tanya apa saja, atau minta tugas…";
+  renderStatus();
+}
+
+// ── render: thread ─────────────────────────────────────────────────────
+
+function emptyState() {
+  return `
+    <div class="empty">
+      <img class="empty-mascot" src="/assets/axo-mascot.png" alt="Axo" />
+      <h2>AXO AGENT</h2>
+      <p>Agen yang bekerja di perangkatmu: membaca berkas, menjalankan perintah, mencari di web, dan mengingat apa yang penting.</p>
+      <div class="starters">
+        <button class="starter" data-act="prompt" data-prompt="Lihat isi direktori kerja lalu ringkas isinya.">
+          <strong>Lihat direktori kerja</strong><span>terminal</span>
+        </button>
+        <button class="starter" data-act="prompt" data-prompt="Ringkas README di direktori ini.">
+          <strong>Ringkas README</strong><span>read_file</span>
+        </button>
+        <button class="starter" data-act="prompt" data-prompt="Cari kabar terbaru soal Rust 1.90.">
+          <strong>Cari kabar Rust</strong><span>web_search</span>
+        </button>
+        <button class="starter" data-act="prompt" data-prompt="Ingat: saya suka jawaban singkat dan bahasa Indonesia.">
+          <strong>Simpan preferensi</strong><span>memory</span>
+        </button>
+      </div>
+    </div>`;
+}
+
+function renderThread() {
+  if (!S.messages.length) {
+    el.thread.innerHTML = `<div class="thread-inner">${emptyState()}</div>`;
+    return;
+  }
+  const blocks = S.messages.map(messageBlock).filter(Boolean);
+  el.thread.innerHTML = `<div class="thread-inner">${blocks.join("")}</div>`;
+  el.thread.scrollTop = el.thread.scrollHeight;
+}
+
+function messageBlock(message) {
+  if (message.role === "user") {
+    return `<div class="msg msg-user"><div class="bubble">${escapeHtml(message.content)}</div></div>`;
+  }
+  if (message.role === "tool") {
+    return toolCard(message.name || "tool", "", message.content || "", "done");
+  }
+  if (message.role === "assistant") {
+    return `
+      <div class="msg">
+        <img class="msg-avatar" src="/assets/axo-mascot-96.png" alt="" />
+        <div class="msg-body"><div class="prose">${markdown(message.content)}</div></div>
+      </div>`;
+  }
+  return "";
+}
+
+function toolCard(name, args, output, status) {
+  const preview = args || (output || "").split("\n")[0].slice(0, 80);
+  return `
+    <div class="tool" data-tool="${escapeHtml(name)}">
+      <button class="tool-head" data-act="toggle-tool" type="button">
+        <i class="tool-status ${status}"></i>
+        <span class="tool-name">${escapeHtml(name)}</span>
+        <span class="tool-args">${escapeHtml(preview)}</span>
+        <svg class="tool-chevron" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5l5 5-5 5" /></svg>
       </button>
-      <pre class="axo-tool-body" hidden></pre>`;
-    row.append(card);
-    els.messages.append(row);
-    card.querySelector(".axo-tool-head").addEventListener("click", () => {
-      const body = card.querySelector(".axo-tool-body");
-      body.hidden = !body.hidden;
-    });
+      <div class="tool-body" hidden><pre>${escapeHtml(output || "")}</pre></div>
+    </div>`;
+}
+
+// ── chat ───────────────────────────────────────────────────────────────
+
+function appendBlock(html) {
+  let inner = el.thread.querySelector(".thread-inner");
+  if (!inner) {
+    el.thread.innerHTML = `<div class="thread-inner"></div>`;
+    inner = el.thread.querySelector(".thread-inner");
   }
-  card.querySelector("strong").textContent = tool;
-  card.querySelector(".axo-tool-head span:last-child").textContent = detail || "";
-  const body = card.querySelector(".axo-tool-body");
-  body.textContent = detail || "";
-  body.hidden = !detail || detail.length < 90;
-  scrollToEnd();
+  inner.insertAdjacentHTML("beforeend", html);
+  el.thread.scrollTop = el.thread.scrollHeight;
+  return inner.lastElementChild;
 }
 
-function settleToolCards() {
-  els.messages.querySelectorAll("[data-tool]").forEach((card) => {
-    card.dataset.state = "done";
-  });
+function scrollThread() {
+  el.thread.scrollTop = el.thread.scrollHeight;
 }
-
-/* ------------------------------------------------------------------- chat */
 
 async function send(text) {
-  const message = text.trim();
-  if (!message || state.phase !== "idle") return;
+  const message = String(text ?? el.input.value).trim();
+  if (!message) return;
+  if (S.phase !== "idle" && S.phase !== "done" && S.phase !== "error") {
+    S.queue.push(message);
+    el.input.value = "";
+    autoGrow();
+    renderQueue();
+    toast("Diantrekan; dikirim setelah giliran ini selesai.");
+    return;
+  }
 
-  els.input.value = "";
-  resizeInput();
-  addUserBubble(message);
-  const bubble = addAgentBubble();
+  el.input.value = "";
+  autoGrow();
+  if (S.messages.length === 0) el.thread.innerHTML = `<div class="thread-inner"></div>`;
+  appendBlock(`<div class="msg msg-user"><div class="bubble">${escapeHtml(message)}</div></div>`);
+  S.messages.push({ role: "user", content: message });
+  renderHeaderMeta();
+
+  const body = appendBlock(`
+    <div class="msg">
+      <img class="msg-avatar" src="/assets/axo-mascot-96.png" alt="" />
+      <div class="msg-body">
+        <div class="thinking" data-role="thinking"><i></i><i></i><i></i><span data-role="thinking-text">berpikir</span></div>
+        <div class="prose" data-role="answer" hidden></div>
+      </div>
+    </div>`);
+  const answer = body.querySelector('[data-role="answer"]');
+  const thinking = body.querySelector('[data-role="thinking"]');
+  const thinkingText = body.querySelector('[data-role="thinking-text"]');
   let buffer = "";
+  let activeTool = null;
+
   setPhase("thinking");
 
   try {
     const response = await fetch("/api/chat", {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${TOKEN}` },
-      body: JSON.stringify({ message: applyMode(state.mode, message) }),
+      body: JSON.stringify({ message }),
     });
     if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
 
@@ -391,526 +487,553 @@ async function send(text) {
         } catch {
           continue;
         }
+
         if (payload.phase === "thinking") {
           setPhase("thinking");
-        } else if (payload.phase === "streaming") {
-          setPhase("streaming");
-          if (payload.text) {
-            buffer += payload.text;
-            bubble.innerHTML = render(buffer);
-            scrollToEnd();
-          }
+          thinkingText.textContent = payload.detail || "berpikir";
+          thinking.hidden = false;
         } else if (payload.phase === "tool") {
-          setPhase("tool", payload.detail || payload.tool || "alat");
-          if (payload.tool) addToolCard(payload.tool, payload.detail);
+          setPhase("tool");
+          const detail = payload.detail || "";
+          const isResult = /^(exit=|ok |error|stdout|\[)/i.test(detail) || detail.includes("--- stdout ---");
+          if (!isResult) {
+            activeTool = appendBlock(toolCard(payload.tool || "tool", detail, "berjalan…", "running"));
+          } else if (activeTool) {
+            activeTool.querySelector(".tool-status").className = "tool-status";
+            activeTool.querySelector(".tool-body pre").textContent = detail;
+            activeTool = null;
+          } else {
+            appendBlock(toolCard(payload.tool || "tool", "", detail, "done"));
+          }
+          thinkingText.textContent = `menjalankan ${payload.tool || "alat"}`;
+        } else if (payload.phase === "streaming") {
+          if (buffer === "") {
+            thinking.hidden = true;
+            answer.hidden = false;
+          }
+          setPhase("streaming");
+          buffer += payload.text || "";
+          answer.innerHTML = markdown(buffer);
+          const caret = document.createElement("span");
+          caret.className = "caret";
+          (answer.lastElementChild || answer).appendChild(caret);
+          scrollThread();
         } else if (payload.phase === "done") {
-          settleToolCards();
-          if (payload.detail === "cancelled by the user") setPhase("idle", "dihentikan");
+          if (payload.detail) thinkingText.textContent = payload.detail;
+          if (buffer) {
+            answer.innerHTML = markdown(buffer);
+            thinking.hidden = true;
+            answer.hidden = false;
+          }
+          setPhase("done");
         } else if (payload.phase === "error") {
-          settleToolCards();
-          setPhase("error", payload.detail || "gagal");
-          bubble.innerHTML = render(buffer || `Gagal: ${payload.detail || "tidak diketahui"}`);
+          setPhase("error");
+          thinking.hidden = true;
+          appendBlock(`<div class="notice err">${escapeHtml(payload.detail || "galat")}</div>`);
         }
       }
     }
-
-    if (!buffer.trim() && state.phase !== "error") bubble.innerHTML = render("_(tidak ada jawaban)_");
-    settleToolCards();
-    if (state.phase !== "error") setPhase("idle");
   } catch (error) {
-    setPhase("error", String(error.message || error));
-    bubble.innerHTML = render(`Gagal menghubungi agen: ${error.message || error}`);
+    setPhase("error");
+    thinking.hidden = true;
+    appendBlock(`<div class="notice err">${escapeHtml(error.message)}</div>`);
   } finally {
-    els.send.disabled = els.input.value.trim().length === 0;
-    scrollToEnd();
-    loadSessions();
-    if (state.page !== "chat") renderPage();
-  }
-}
-
-/* ----------------------------------------------------------------- models */
-
-function renderModeMenu() {
-  els.modeList.innerHTML = MODES.map(
-    (mode) => `
-      <button class="axo-mode-item" type="button" data-mode="${mode.id}" data-active="${mode.id === state.mode}">
-        <span class="axo-mode-icon"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MODE_ICONS[mode.icon]}</svg></span>
-        <span class="axo-mode-copy"><strong>${escapeHtml(mode.label)}</strong><small>${escapeHtml(mode.hint)}</small></span>
-      </button>`,
-  ).join("");
-
-  els.modeList.querySelectorAll("[data-mode]").forEach((button) => {
-    button.addEventListener("click", () => {
-      setMode(button.dataset.mode);
-      togglePopover(false);
-    });
-  });
-}
-
-function setMode(id) {
-  const mode = MODES.find((entry) => entry.id === id) || MODES[0];
-  state.mode = mode.id;
-  els.modeLabel.textContent = mode.label;
-  const icon = document.getElementById("mode-icon");
-  if (icon) icon.innerHTML = MODE_ICONS[mode.icon];
-  els.modeList.querySelectorAll("[data-mode]").forEach((entry) => {
-    entry.dataset.active = String(entry.dataset.mode === mode.id);
-  });
-}
-
-async function loadModels() {
-  try {
-    const data = await api("/api/models");
-    state.models = data.models || [];
-    state.model = data.current || state.model;
-    els.statusModel.textContent = shortModel(state.model);
-  } catch {
-    state.models = [];
-  }
-}
-
-async function selectModel(model) {
-  try {
-    await api("/api/models", { method: "POST", body: JSON.stringify({ model }) });
-    state.model = model;
-    els.statusModel.textContent = shortModel(model);
-    if (state.page === "tools") renderPage();
-  } catch (error) {
-    els.statusText.textContent = String(error.message || error);
-  }
-}
-
-function togglePopover(open) {
-  els.modePopover.hidden = !open;
-  els.modeToggle.setAttribute("aria-expanded", String(open));
-  els.modeChevron.dataset.open = String(open);
-}
-
-/* --------------------------------------------------------------- sessions */
-
-function groupOf(updatedAt) {
-  const value = new Date(updatedAt).getTime();
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  if (!Number.isFinite(value) || value >= today.getTime()) return "today";
-  if (value >= today.getTime() - DAY) return "yesterday";
-  if (value >= today.getTime() - 7 * DAY) return "week";
-  return "earlier";
-}
-
-function timeOf(updatedAt) {
-  const value = new Date(updatedAt);
-  if (Number.isNaN(value.getTime())) return "";
-  return value.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
-}
-
-async function loadSessions() {
-  try {
-    const data = await api("/api/sessions");
-    state.sessions = data.sessions || [];
-  } catch {
-    state.sessions = [];
-  }
-  renderDrawer();
-}
-
-function renderDrawer() {
-  const needle = els.drawerSearch.value.trim().toLowerCase();
-  const buckets = new Map();
-  for (const session of state.sessions) {
-    const title = session.title || "Tanpa judul";
-    if (needle && !title.toLowerCase().includes(needle)) continue;
-    const key = groupOf(session.updated_at);
-    if (!buckets.has(key)) buckets.set(key, []);
-    buckets.get(key).push(session);
-  }
-
-  const html = ["today", "yesterday", "week", "earlier"]
-    .filter((key) => buckets.has(key))
-    .map((key) => {
-      const rows = buckets
-        .get(key)
-        .map(
-          (session) => `
-          <div class="axo-drawer-row" data-active="${session.id === state.session}">
-            <button class="axo-drawer-item" type="button" data-session="${escapeHtml(session.id)}">
-              <strong>${escapeHtml(session.title || "Tanpa judul")}</strong>
-              <small>${timeOf(session.updated_at)} · ${session.messages} pesan</small>
-            </button>
-            <button class="axo-drawer-more" type="button" data-delete="${escapeHtml(session.id)}" aria-label="Hapus">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>
-            </button>
-          </div>`,
-        )
-        .join("");
-      return `<section><p class="axo-drawer-group-label">${GROUP_LABEL[key]}</p>${rows}</section>`;
-    })
-    .join("");
-
-  els.drawerList.innerHTML = html || '<p class="axo-drawer-empty">Belum ada percakapan.</p>';
-
-  els.drawerList.querySelectorAll("[data-session]").forEach((button) => {
-    button.addEventListener("click", async () => {
-      await api(`/api/sessions/${button.dataset.session}/activate`, { method: "POST" });
-      state.session = button.dataset.session;
-      closeDrawer();
-      await replay();
-      loadSessions();
-    });
-  });
-
-  els.drawerList.querySelectorAll("[data-delete]").forEach((button) => {
-    button.addEventListener("click", async (event) => {
-      event.stopPropagation();
-      if (!confirm("Hapus percakapan ini?")) return;
-      await api(`/api/sessions/${button.dataset.delete}`, { method: "DELETE" });
-      const data = await api("/api/state");
-      state.session = data.session;
-      await replay();
-      await loadSessions();
-    });
-  });
-}
-
-function openDrawer() {
-  els.drawer.hidden = false;
-  els.scrim.hidden = false;
-  loadSessions();
-}
-
-function closeDrawer() {
-  els.drawer.hidden = true;
-  els.scrim.hidden = true;
-}
-
-/* ------------------------------------------------------------------ pages */
-
-function showPage(page) {
-  state.page = page;
-  const order = ["chat", "memory", "skills", "todos", "tools"];
-  const index = order.indexOf(page);
-  els.tabBar.style.setProperty("--tab-index", String(index < 0 ? 0 : index));
-  els.tabBar.querySelectorAll("a").forEach((link) => {
-    if (link.dataset.page === page) link.setAttribute("aria-current", "page");
-    else link.removeAttribute("aria-current");
-  });
-
-  if (page === "chat") {
-    els.page.hidden = true;
-    return;
-  }
-  els.page.hidden = false;
-  els.pageAction.hidden = false;
-  renderPage();
-}
-
-async function renderPage() {
-  if (state.page === "chat") return;
-  els.pageTitle.textContent = PAGE_TITLE[state.page] || "";
-  try {
-    if (state.page === "memory") await renderMemory();
-    if (state.page === "skills") await renderSkills();
-    if (state.page === "todos") await renderTodos();
-    if (state.page === "tools") await renderTools();
-  } catch (error) {
-    els.pageBody.innerHTML = `<div class="axo-empty">${escapeHtml(String(error.message || error))}</div>`;
-  }
-}
-
-async function renderMemory() {
-  const data = await api("/api/memory");
-  const active = state.memoryTab;
-  const body = active === "memory" ? data.memory : data.user;
-  els.pageBody.innerHTML = `
-    <div class="axo-chip-row">
-      <button class="axo-chip" data-tab="memory" data-active="${active === "memory"}" type="button">MEMORY.md</button>
-      <button class="axo-chip" data-tab="user" data-active="${active === "user"}" type="button">USER.md</button>
-    </div>
-    <div class="axo-card">
-      <h3>${active === "memory" ? "Catatan agen" : "Profil pengguna"}</h3>
-      <p>Satu fakta per baris. Berkas ini dimuat di setiap percakapan, jadi simpan yang tahan lama.</p>
-    </div>
-    <textarea class="axo-field" id="memory-field" spellcheck="false">${escapeHtml(body || "")}</textarea>
-    <div class="axo-chip-row">
-      <button class="axo-button axo-primary" id="memory-save" type="button">Simpan</button>
-      <span class="axo-chip" id="memory-count">${(body || "").length} / ${data.limit} karakter</span>
-    </div>
-    <p class="axo-mono">${escapeHtml(data.path)}</p>`;
-
-  const field = document.getElementById("memory-field");
-  const count = document.getElementById("memory-count");
-  field.addEventListener("input", () => {
-    count.textContent = `${field.value.length} / ${data.limit} karakter`;
-  });
-  els.pageBody.querySelectorAll("[data-tab]").forEach((chip) => {
-    chip.addEventListener("click", () => {
-      state.memoryTab = chip.dataset.tab;
-      renderMemory();
-    });
-  });
-  document.getElementById("memory-save").addEventListener("click", async () => {
-    try {
-      await api("/api/memory", { method: "PUT", body: JSON.stringify({ target: active, body: field.value }) });
-      count.textContent = "tersimpan";
-    } catch (error) {
-      count.textContent = String(error.message || error);
+    if (buffer) {
+      answer.innerHTML = markdown(buffer);
+      answer.hidden = false;
+      thinking.hidden = true;
+      S.messages.push({ role: "assistant", content: buffer });
     }
-  });
+    setPhase("idle");
+    // Only the counters are refreshed: re-rendering the thread from the
+    // server would erase the tool cards and any error notice of this turn.
+    try {
+      await loadState();
+      renderHeaderMeta();
+      if (S.panel === "overview") await renderPanel();
+    } catch {
+      /* the turn is over; a refresh failure is not worth a modal */
+    }
+    el.input.focus();
+    if (S.queue.length) {
+      const next = S.queue.shift();
+      renderQueue();
+      send(next);
+    }
+  }
 }
 
-async function renderSkills() {
-  if (state.skillOpen) {
-    const data = await api(`/api/skills/${encodeURIComponent(state.skillOpen)}`);
-    els.pageBody.innerHTML = `
-      <button class="axo-button" id="skill-back" type="button">← Semua skill</button>
-      <div class="axo-card"><pre class="axo-mono">${escapeHtml(data.body)}</pre></div>`;
-    document.getElementById("skill-back").addEventListener("click", () => {
-      state.skillOpen = null;
-      renderSkills();
-    });
+function renderQueue() {
+  const box = $("queue");
+  if (!S.queue.length) {
+    box.hidden = true;
+    box.innerHTML = "";
     return;
   }
+  box.hidden = false;
+  box.innerHTML = S.queue
+    .map(
+      (text, index) => `
+      <span class="queue-item">
+        <span>${escapeHtml(text)}</span>
+        <button data-act="unqueue" data-index="${index}" type="button" aria-label="Batalkan antrean">
+          <svg viewBox="0 0 20 20" aria-hidden="true" width="14" height="14"><path d="M5 5l10 10M15 5L5 15" /></svg>
+        </button>
+      </span>`,
+    )
+    .join("");
+}
 
-  const data = await api("/api/skills");
-  state.skills = data.skills || [];
-  els.pageBody.innerHTML = state.skills.length
-    ? `<div class="axo-card"><h3>${state.skills.length} skill terpasang</h3><p>Dimuat sebagai indeks di prompt. Ketuk untuk membaca SKILL.md.</p></div>
-       <div class="axo-list">${state.skills
-         .map(
-           (skill) => `
-         <button class="axo-list-row" type="button" data-skill="${escapeHtml(skill.name)}">
-           <span class="axo-mark"></span>
-           <span><strong>${escapeHtml(skill.name)}</strong><small>${escapeHtml(skill.description || skill.category || "")}</small></span>
-         </button>`,
-         )
-         .join("")}</div>`
-    : `<div class="axo-empty">Belum ada skill.<br />Taruh <code>SKILL.md</code> di <span class="axo-mono">${escapeHtml(data.dir)}</span>.</div>`;
+async function stop() {
+  try {
+    await api("/api/stop", { method: "POST", body: "{}" });
+    toast("Dihentikan.");
+  } catch (error) {
+    toast(error.message);
+  }
+}
 
-  els.pageBody.querySelectorAll("[data-skill]").forEach((button) => {
-    button.addEventListener("click", () => {
-      state.skillOpen = button.dataset.skill;
-      renderSkills();
-    });
+// ── sessions ───────────────────────────────────────────────────────────
+
+async function openSession(id) {
+  if (S.phase !== "idle" && S.phase !== "done" && S.phase !== "error") {
+    toast("Hentikan giliran ini dulu.");
+    return;
+  }
+  await api(`/api/sessions/${encodeURIComponent(id)}/activate`, { method: "POST", body: "{}" });
+  closeOverlays();
+  await refreshAll();
+}
+
+async function newSession() {
+  await api("/api/sessions", { method: "POST", body: "{}" });
+  closeOverlays();
+  await refreshAll();
+  el.input.focus();
+}
+
+async function renameSession() {
+  const current = S.sessions.find((s) => s.id === S.session);
+  const title = prompt("Judul percakapan", current?.title || "");
+  if (title === null) return;
+  await api(`/api/sessions/${encodeURIComponent(S.session)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ title }),
   });
+  await loadState();
+  renderHeaderMeta();
+  toast("Judul diperbarui.");
+}
+
+async function deleteSession() {
+  const current = S.sessions.find((s) => s.id === S.session);
+  if (!confirm(`Hapus percakapan "${current?.title || S.session}"? Tindakan ini tidak bisa dibatalkan.`)) return;
+  try {
+    await api(`/api/sessions/${encodeURIComponent(S.session)}`, { method: "DELETE" });
+  } catch (error) {
+    toast(error.message);
+    return;
+  }
+  await api("/api/sessions", { method: "POST", body: "{}" });
+  await refreshAll();
+  toast("Percakapan dihapus.");
+}
+
+async function exportSession() {
+  const url = `/api/sessions/${encodeURIComponent(S.session)}/export?format=md`;
+  const response = await fetch(url, { headers: { authorization: `Bearer ${TOKEN}` } });
+  if (!response.ok) {
+    toast("Ekspor gagal.");
+    return;
+  }
+  const blob = await response.blob();
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = `axo-${S.session}.md`;
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+
+// ── panels ─────────────────────────────────────────────────────────────
+
+async function renderPanel() {
+  for (const tab of el.tabs.querySelectorAll(".tab")) {
+    tab.classList.toggle("active", tab.dataset.panel === S.panel);
+  }
+  el.panel.innerHTML = `<div class="empty-note">memuat…</div>`;
+  try {
+    if (S.panel === "overview") await renderOverview();
+    if (S.panel === "todos") await renderTodos();
+    if (S.panel === "tools") await renderTools();
+    if (S.panel === "memory") await renderMemory();
+    if (S.panel === "skills") await renderSkills();
+    if (S.panel === "settings") await renderSettings();
+  } catch (error) {
+    el.panel.innerHTML = `<div class="notice err">${escapeHtml(error.message)}</div>`;
+  }
+}
+
+async function renderOverview() {
+  await Promise.all([loadModels(), loadTools()]);
+  const contextPct = S.context.limit ? Math.round((S.context.used / S.context.limit) * 100) : 0;
+  el.panel.innerHTML = `
+    <div class="stat-row">
+      <div class="stat"><b>${formatNumber(S.usage.input)}</b><span>token masuk</span></div>
+      <div class="stat"><b>${formatNumber(S.usage.output)}</b><span>token keluar</span></div>
+      <div class="stat"><b>${contextPct}%</b><span>konteks</span></div>
+    </div>
+
+    <div class="card">
+      <h3 class="card-title">Model</h3>
+      <div class="chips" id="model-chips">
+        <button class="chip${S.model === "auto" ? " active" : ""}" data-act="model" data-model="auto" type="button">Otomatis</button>
+        ${S.models
+          .map((entry) => {
+            const [id, label] = entry.split("|");
+            return `<button class="chip${id === S.model ? " active" : ""}" data-act="model" data-model="${escapeHtml(id)}" type="button">${escapeHtml(label || id)}</button>`;
+          })
+          .join("")}
+      </div>
+      <p class="field-hint">Otomatis memutar katalog saat satu model kena batas laju; memilih satu model mengunci rotasi ke model itu.</p>
+    </div>
+
+    <div class="card">
+      <h3 class="card-title">Sesi</h3>
+      <dl class="kv">
+        <dt>ID</dt><dd class="mono">${escapeHtml(S.session || "-")}</dd>
+        <dt>Model</dt><dd>${escapeHtml(S.model || "-")}</dd>
+        <dt>Provider</dt><dd>${escapeHtml(S.provider || "-")}</dd>
+        <dt>Platform</dt><dd>${escapeHtml(S.platform || "-")}</dd>
+        <dt>Pesan</dt><dd>${S.messages.length}</dd>
+        <dt>Alat</dt><dd>${S.tools.length} terpasang</dd>
+      </dl>
+    </div>
+
+    <div class="card">
+      <h3 class="card-title">Tindakan sesi</h3>
+      <div class="chips">
+        <button class="chip" data-act="rename" type="button">Ganti judul</button>
+        <button class="chip" data-act="export" type="button">Ekspor Markdown</button>
+        <button class="chip" data-act="delete" type="button">Hapus sesi</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 class="card-title">Tempat kerja</h3>
+      <dl class="kv">
+        <dt>Workspace</dt><dd class="mono">${escapeHtml(S.workspace || "-")}</dd>
+        <dt>AXO home</dt><dd class="mono">${escapeHtml(S.home || "-")}</dd>
+      </dl>
+    </div>`;
 }
 
 async function renderTodos() {
-  const data = await api("/api/todos");
-  state.todos = data.todos || [];
-  els.pageBody.innerHTML = state.todos.length
-    ? `<div class="axo-card"><h3>${state.todos.filter((todo) => todo.status === "completed").length} / ${state.todos.length} selesai</h3><p>Daftar ini ditulis agen lewat tool <code>todo_list</code>.</p></div>
-       <div class="axo-list">${state.todos
-         .map(
-           (todo) => `
-         <div class="axo-list-row" data-status="${escapeHtml(todo.status || "pending")}">
-           <span class="axo-mark"></span>
-           <span><strong>${escapeHtml(todo.content || "")}</strong><small>${escapeHtml(todo.status || "pending")}</small></span>
-         </div>`,
-         )
-         .join("")}</div>`
-    : '<div class="axo-empty">Belum ada todo di sesi ini.<br />Minta agen menyusun rencana, lalu daftarnya muncul di sini.</div>';
+  await loadTodos();
+  el.panel.innerHTML = S.todos.length
+    ? `<div class="list">${S.todos
+        .map(
+          (todo) => `
+          <div class="row${todo.status === "completed" || todo.status === "done" ? " done" : ""}">
+            <div class="row-text">
+              <strong>${escapeHtml(todo.content || todo.title || "")}</strong>
+              <span>${escapeHtml(todo.status || "")}</span>
+            </div>
+          </div>`,
+        )
+        .join("")}</div>`
+    : `<div class="empty-note">Belum ada todo. Agen mengisinya lewat tool <code>todo_list</code> saat tugasnya panjang.</div>`;
 }
 
 async function renderTools() {
-  const [tools, stateData] = await Promise.all([api("/api/tools"), api("/api/state")]);
-  state.tools = tools.tools || [];
-  state.usage = stateData.usage || state.usage;
-  state.context = stateData.context || state.context;
-  const percent = Math.min(100, Math.round((state.context.used / Math.max(1, state.context.limit)) * 100));
-
-  els.pageBody.innerHTML = `
-    <div class="axo-card">
-      <h3>${escapeHtml(shortModel(stateData.model))}</h3>
-      <p>${escapeHtml(stateData.provider)} · ${stateData.tools.length} alat aktif</p>
-      <div class="axo-chip-row" style="margin-top:10px">
-        <span class="axo-chip">konteks ${percent}%</span>
-        <span class="axo-chip">masuk ${state.usage.input}</span>
-        <span class="axo-chip">keluar ${state.usage.output}</span>
-      </div>
-      <p class="axo-mono">${escapeHtml(stateData.workspace || "")}</p>
-    </div>
-    <div class="axo-card">
-      <h3>Model</h3>
-      <p>Ganti model untuk percakapan berikutnya.</p>
-      <div class="axo-chip-row" style="margin-top:10px" id="model-chips">
-        <button class="axo-chip" type="button" data-model="auto" data-active="${stateData.model === "auto"}">Otomatis</button>
-        ${state.models
+  await loadTools();
+  el.panel.innerHTML = `
+    <div class="card">
+      <h3 class="card-title">Katalog alat <span class="badge">${S.tools.length}</span></h3>
+      <div class="list">
+        ${S.tools
           .map(
-            (model) =>
-              `<button class="axo-chip" type="button" data-model="${escapeHtml(model.split("|")[0])}" data-active="${model.split("|")[0] === stateData.model}">${escapeHtml(shortModel(model))}</button>`,
+            (tool) => `
+          <div class="row clickable" data-act="toggle-schema">
+            <div class="row-text">
+              <strong>${escapeHtml(tool.name)}</strong>
+              <span>${escapeHtml((tool.description || "").split("\n")[0])}</span>
+            </div>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5l5 5-5 5" /></svg>
+            <div class="schema" hidden><pre>${escapeHtml(JSON.stringify(tool.parameters || {}, null, 2))}</pre></div>
+          </div>`,
           )
           .join("")}
       </div>
-    </div>
-    <div class="axo-card">
-      <h3>Alat</h3>
-      <p>Skema tool Hermes, verbatim.</p>
-    </div>
-    <div class="axo-list">${state.tools
-      .map(
-        (tool) => `
-      <div class="axo-list-row">
-        <span class="axo-mark"></span>
-        <span><strong>${escapeHtml(tool.name)}</strong><small>${escapeHtml(tool.description || "")}</small></span>
-      </div>`,
-      )
-      .join("")}</div>`;
-
-  els.pageBody.querySelectorAll("[data-model]").forEach((chip) => {
-    chip.addEventListener("click", () => selectModel(chip.dataset.model));
-  });
+      <p class="field-hint">Skema ini dikirim apa adanya ke model; mengubahnya berarti mengubah cara agen memanggil alat.</p>
+    </div>`;
 }
 
-/* ------------------------------------------------------------------- boot */
-
-function resizeInput() {
-  els.input.style.height = "auto";
-  els.input.style.height = `${Math.min(168, els.input.scrollHeight)}px`;
-  els.send.disabled = els.input.value.trim().length === 0 || state.phase !== "idle";
+async function renderMemory() {
+  await loadMemory();
+  const used = S.memoryTab === "soul" ? S.soul.length : (S.memory[S.memoryTab] || "").length;
+  const limit = S.memoryTab === "soul" ? 8000 : S.memory.limit;
+  el.panel.innerHTML = `
+    <div class="seg" id="memory-seg">
+      <button data-act="memory-tab" data-tab="memory" class="${S.memoryTab === "memory" ? "active" : ""}" type="button">MEMORY.md</button>
+      <button data-act="memory-tab" data-tab="user" class="${S.memoryTab === "user" ? "active" : ""}" type="button">USER.md</button>
+      <button data-act="memory-tab" data-tab="soul" class="${S.memoryTab === "soul" ? "active" : ""}" type="button">SOUL.md</button>
+    </div>
+    <div class="field">
+      <textarea id="memory-body" spellcheck="false">${escapeHtml(S.memoryTab === "soul" ? S.soul : S.memory[S.memoryTab] || "")}</textarea>
+      <p class="field-hint">${used} / ${limit} karakter${S.memoryTab === "soul" ? " · SOUL.md menggantikan baris identitas di system prompt" : " · dibaca ulang setiap giliran"}</p>
+    </div>
+    <button class="btn btn-primary" data-act="save-memory" type="button">Simpan</button>`;
 }
 
-async function replay() {
-  const data = await api("/api/messages");
-  els.messages.innerHTML = "";
-  if (!data.messages.length) {
-    showThread(false);
+async function renderSkills() {
+  await loadSkills();
+  if (S.skillOpen) {
+    const skill = await api(`/api/skills/${encodeURIComponent(S.skillOpen)}`);
+    el.panel.innerHTML = `
+      <button class="btn btn-ghost" data-act="skill-back" type="button" style="margin-bottom:10px">← Semua skill</button>
+      <div class="card">
+        <h3 class="card-title">${escapeHtml(skill.name)}</h3>
+        <div class="prose" style="font-size:13px">${markdown(skill.body || "")}</div>
+      </div>`;
     return;
   }
-  showThread(true);
-  for (const message of data.messages) {
-    if (message.role === "user") {
-      addUserBubble(message.content);
-    } else if (message.role === "tool") {
-      addToolCard(message.name || "tool", message.content);
-      settleToolCards();
-    } else {
-      const bubble = addAgentBubble();
-      bubble.innerHTML = render(message.content);
-    }
-  }
-  scrollToEnd(true);
+  el.panel.innerHTML = S.skills.length
+    ? `<div class="list">${S.skills
+        .map(
+          (skill) => `
+          <button class="row clickable" data-act="skill-open" data-name="${escapeHtml(skill.name)}" type="button">
+            <div class="row-text">
+              <strong>${escapeHtml(skill.name)}</strong>
+              <span>${escapeHtml(skill.description || "tanpa deskripsi")}</span>
+            </div>
+            ${skill.category ? `<span class="badge">${escapeHtml(skill.category)}</span>` : ""}
+          </button>`,
+        )
+        .join("")}</div>`
+    : `<div class="empty-note">Belum ada skill di <code>AXO_HOME/skills</code>. Setiap <code>SKILL.md</code> di sana masuk ke indeks prompt.</div>`;
 }
+
+async function renderSettings() {
+  await loadSettings();
+  const s = S.settings;
+  const v = s.settings;
+  el.panel.innerHTML = `
+    <div class="card">
+      <h3 class="card-title">Perilaku agen</h3>
+      <div class="field">
+        <label for="set-temp">Temperature <span class="badge">${v.temperature.toFixed(2)}</span></label>
+        <input id="set-temp" type="range" min="0" max="1.5" step="0.05" value="${v.temperature}" />
+      </div>
+      <div class="field">
+        <label for="set-iter">Iterasi maksimum per giliran</label>
+        <input id="set-iter" type="number" min="1" max="200" value="${v.max_iterations}" />
+      </div>
+      <div class="field">
+        <label for="set-ctx">Batas konteks (token)</label>
+        <input id="set-ctx" type="number" min="2000" max="2000000" step="1000" value="${v.context_window}" />
+      </div>
+      <div class="field">
+        <label for="set-mem">Budget memori (karakter)</label>
+        <input id="set-mem" type="number" min="200" max="40000" step="100" value="${v.memory_limit}" />
+      </div>
+      <button class="btn btn-primary" data-act="save-settings" type="button">Simpan &amp; terapkan</button>
+      <p class="field-hint">Berlaku langsung untuk giliran berikutnya dan disimpan ke <code>AXO_HOME/config.json</code>.</p>
+    </div>
+
+    <div class="card">
+      <h3 class="card-title">Lingkungan</h3>
+      <dl class="kv">
+        <dt>Workspace</dt><dd class="mono">${escapeHtml(s.workspace)}</dd>
+        <dt>AXO home</dt><dd class="mono">${escapeHtml(s.home)}</dd>
+        <dt>Bind</dt><dd class="mono">${escapeHtml(s.bind)}</dd>
+        <dt>Provider</dt><dd>${escapeHtml(s.provider)}${s.byok ? " · BYOK aktif" : " · katalog gratis"}</dd>
+        <dt>Batas alat</dt><dd>${s.tool_timeout_secs}s per panggilan</dd>
+        <dt>Filter alat</dt><dd>${s.tools_filter ? escapeHtml(s.tools_filter.join(", ")) : "semua"}</dd>
+        <dt>SOUL.md</dt><dd class="mono">${escapeHtml(s.soul_path)}</dd>
+      </dl>
+      <p class="field-hint">Nilai lingkungan dibaca saat start; ubah lewat variabel AXO_* lalu jalankan ulang.</p>
+    </div>`;
+}
+
+async function saveSettings() {
+  const body = {
+    temperature: Number($("set-temp").value),
+    max_iterations: Number($("set-iter").value),
+    context_window: Number($("set-ctx").value),
+    memory_limit: Number($("set-mem").value),
+  };
+  await api("/api/settings", { method: "PUT", body: JSON.stringify(body) });
+  await loadState();
+  await renderSettings();
+  toast("Setelan diterapkan.");
+}
+
+async function saveMemory() {
+  const body = $("memory-body").value;
+  if (S.memoryTab === "soul") {
+    await api("/api/soul", { method: "PUT", body: JSON.stringify({ body }) });
+    S.soul = body;
+  } else {
+    await api("/api/memory", { method: "PUT", body: JSON.stringify({ target: S.memoryTab, body }) });
+    S.memory[S.memoryTab] = body;
+  }
+  toast("Tersimpan.");
+  await renderMemory();
+}
+
+async function selectModel(model) {
+  await api("/api/models", { method: "POST", body: JSON.stringify({ model }) });
+  S.model = model === "auto" ? "auto" : model;
+  el.modelName.textContent = S.model === "auto" ? "otomatis" : S.model;
+  await renderOverview();
+  toast(`Model: ${S.model}`);
+}
+
+// ── theme + overlays ───────────────────────────────────────────────────
 
 function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
   localStorage.setItem("axo.theme", theme);
-  const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", theme === "dark" ? "#000000" : "#fcfcfc");
-  document.querySelectorAll("[data-theme-choice]").forEach((chip) => {
-    chip.dataset.active = String(chip.dataset.themeChoice === theme);
-  });
+}
+
+function toggleTheme() {
+  applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+}
+
+function closeOverlays() {
+  el.app.classList.remove("rail-open", "inspector-open");
+  el.scrim.hidden = true;
+}
+
+function openOverlay(which) {
+  el.app.classList.add(which);
+  el.scrim.hidden = false;
+}
+
+// ── composer helpers ───────────────────────────────────────────────────
+
+function autoGrow() {
+  el.input.style.height = "auto";
+  el.input.style.height = `${Math.min(el.input.scrollHeight, 220)}px`;
+}
+
+// ── wiring ─────────────────────────────────────────────────────────────
+
+document.addEventListener("click", async (event) => {
+  const target = event.target.closest("[data-act]");
+  if (!target) return;
+  const act = target.dataset.act;
+  try {
+    if (act === "open") await openSession(target.dataset.id);
+    if (act === "prompt") {
+      await send(target.dataset.prompt);
+    }
+    if (act === "toggle-tool") {
+      const card = target.closest(".tool");
+      const body = card.querySelector(".tool-body");
+      body.hidden = !body.hidden;
+      card.classList.toggle("open", !body.hidden);
+    }
+    if (act === "toggle-schema") {
+      const schema = target.querySelector(".schema");
+      if (schema) schema.hidden = !schema.hidden;
+    }
+    if (act === "memory-tab") {
+      S.memoryTab = target.dataset.tab;
+      await renderMemory();
+    }
+    if (act === "save-memory") await saveMemory();
+    if (act === "skill-open") {
+      S.skillOpen = target.dataset.name;
+      await renderSkills();
+    }
+    if (act === "skill-back") {
+      S.skillOpen = null;
+      await renderSkills();
+    }
+    if (act === "model") await selectModel(target.dataset.model);
+    if (act === "unqueue") {
+      S.queue.splice(Number(target.dataset.index), 1);
+      renderQueue();
+    }
+    if (act === "rename") await renameSession();
+    if (act === "export") await exportSession();
+    if (act === "delete") await deleteSession();
+    if (act === "save-settings") await saveSettings();
+  } catch (error) {
+    toast(error.message);
+  }
+});
+
+el.send.addEventListener("click", () => send());
+el.stop.addEventListener("click", () => stop());
+
+el.input.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.shiftKey) {
+    event.preventDefault();
+    send();
+  }
+});
+el.input.addEventListener("input", autoGrow);
+
+$("new-session").addEventListener("click", () => newSession());
+$("rename-session").addEventListener("click", () => renameSession());
+$("delete-session").addEventListener("click", () => deleteSession());
+$("export-session").addEventListener("click", () => exportSession());
+$("theme-toggle").addEventListener("click", toggleTheme);
+$("open-settings").addEventListener("click", async () => {
+  S.panel = "settings";
+  await renderPanel();
+  openOverlay("inspector-open");
+});
+$("open-rail").addEventListener("click", () => openOverlay("rail-open"));
+$("rail-close").addEventListener("click", () => closeOverlays());
+$("open-inspector").addEventListener("click", () => openOverlay("inspector-open"));
+$("inspector-close").addEventListener("click", () => closeOverlays());
+el.scrim.addEventListener("click", () => closeOverlays());
+
+el.search.addEventListener("input", () => {
+  S.filter = el.search.value;
+  renderRail();
+});
+
+el.tabs.addEventListener("click", async (event) => {
+  const tab = event.target.closest(".tab");
+  if (!tab) return;
+  S.panel = tab.dataset.panel;
+  S.skillOpen = null;
+  await renderPanel();
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closeOverlays();
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+    event.preventDefault();
+    el.search.focus();
+  }
+});
+
+async function refreshAll() {
+  await loadState();
+  await loadMessages();
+  S.home = S.settings?.home || "";
+  await renderPanel();
 }
 
 async function boot() {
-  const stored = localStorage.getItem("axo.theme");
-  const requested = new URLSearchParams(location.search).get("theme");
-  const preferred = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-  applyTheme(requested || stored || preferred);
-
-  els.promptCards.innerHTML = PROMPTS.map(
-    (prompt) => `
-    <button class="axo-prompt-card" type="button" data-prompt="${escapeHtml(prompt.title)}">
-      <span>${escapeHtml(prompt.title)}</span>
-      <small>${escapeHtml(prompt.sub)}</small>
-    </button>`,
-  ).join("");
-  els.promptCards.querySelectorAll("[data-prompt]").forEach((card) => {
-    card.addEventListener("click", () => {
-      els.input.value = card.dataset.prompt;
-      resizeInput();
-      els.input.focus();
-    });
-  });
-
+  applyTheme(localStorage.getItem("axo.theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+  setPhase("idle");
   try {
-    const data = await api("/api/state");
-    state.session = data.session;
-    state.model = data.model;
-    state.workspace = data.workspace || "";
-    els.statusModel.textContent = shortModel(data.model);
-    els.drawerWorkspace.textContent = state.workspace || "lokal";
-    if (data.history > 0) await replay();
-    loadSessions();
-    loadModels();
-    renderModeMenu();
-    setMode(state.mode);
-
-    const deepLink = new URLSearchParams(location.search).get("page");
-    if (deepLink && deepLink !== "chat") showPage(deepLink);
+    await loadState();
+    await loadMessages();
+    await loadSettings();
+    S.home = S.settings.home || "";
+    await renderPanel();
   } catch (error) {
-    els.statusText.textContent = "token salah";
-    els.home.querySelector(".axo-home-sub").textContent = String(error.message || error);
+    el.thread.innerHTML = `<div class="thread-inner"><div class="notice err">${escapeHtml(error.message)}</div></div>`;
   }
+  autoGrow();
+  el.input.focus();
 }
-
-/* ----------------------------------------------------------------- events */
-
-els.composer.addEventListener("submit", (event) => {
-  event.preventDefault();
-  send(els.input.value);
-});
-
-els.input.addEventListener("input", resizeInput);
-els.input.addEventListener("keydown", (event) => {
-  if (event.key === "Enter" && !event.shiftKey) {
-    event.preventDefault();
-    send(els.input.value);
-  }
-});
-
-els.stop.addEventListener("click", async () => {
-  try {
-    await api("/api/stop", { method: "POST" });
-    setPhase("idle", "dihentikan");
-  } catch (error) {
-    els.statusText.textContent = String(error.message || error);
-  }
-});
-
-els.modeToggle.addEventListener("click", (event) => {
-  event.stopPropagation();
-  togglePopover(els.modePopover.hidden);
-});
-
-document.addEventListener("click", (event) => {
-  if (!els.modePopover.hidden && !els.modePopover.contains(event.target) && event.target !== els.modeToggle) {
-    togglePopover(false);
-  }
-});
-
-document.getElementById("open-drawer").addEventListener("click", openDrawer);
-document.getElementById("close-drawer").addEventListener("click", closeDrawer);
-els.scrim.addEventListener("click", closeDrawer);
-els.drawerSearch.addEventListener("input", renderDrawer);
-
-async function newSession() {
-  await api("/api/sessions", { method: "POST", body: JSON.stringify({ title: null }) });
-  closeDrawer();
-  const data = await api("/api/state");
-  state.session = data.session;
-  els.messages.innerHTML = "";
-  showThread(false);
-  showPage("chat");
-  await loadSessions();
-}
-
-document.getElementById("drawer-new").addEventListener("click", newSession);
-document.getElementById("new-chat").addEventListener("click", newSession);
-
-els.tabBar.querySelectorAll("a").forEach((link) => {
-  link.addEventListener("click", (event) => {
-    event.preventDefault();
-    showPage(link.dataset.page);
-  });
-});
-
-document.getElementById("page-back").addEventListener("click", () => showPage("chat"));
-els.pageAction.addEventListener("click", () => renderPage());
-
-document.querySelectorAll("[data-theme-choice]").forEach((chip) => {
-  chip.addEventListener("click", () => applyTheme(chip.dataset.themeChoice));
-});
-
-document.getElementById("mascot").addEventListener("click", () => els.input.focus());
 
 boot();

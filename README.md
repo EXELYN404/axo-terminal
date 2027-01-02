@@ -92,38 +92,45 @@ schemas verbatim; `crates/axo-core/src/tools.rs` holds the executors.
 
 ## The web shell
 
-`axo serve` embeds one page. Its layout, components and motion are Axo's: the
-slide-over drawer with day-grouped history, the empty chat screen with the
-mascot, wordmark and prompt cards, the floating glass tab bar, the composer with
-the mode chip, and the panel pages. The stylesheets in `assets/web/muse/` are
-copied from Axo, so the shell is the same design system rather than a lookalike.
+`axo serve` embeds one page: a three-column agent console, not a phone chat.
+Axo supplies the palette and the mascot; the layout is this project's own, built
+for a desktop browser and collapsed to a drawer plus a sheet on a phone.
 
-Every capability of the engine has a tab:
+```
+┌──────────┬───────────────────────────┬───────────────┐
+│ rail     │ stage                     │ inspector     │
+│ brand    │ title · model · actions   │ Ringkasan     │
+│ new chat │ thread: turns, tool cards │ Todo · Alat   │
+│ search   │ composer · queue · meter  │ Memori·Skill  │
+│ sessions │                           │ Setelan       │
+└──────────┴───────────────────────────┴───────────────┘
+```
 
-| Tab | Surface | Endpoint |
+Every capability of the engine has a surface, and each surface reads and writes
+through the same core the CLI uses:
+
+| Surface | What it does | Endpoint |
 | --- | --- | --- |
-| Chat | streamed turns, tool cards, stop | `POST /api/chat`, `POST /api/stop` |
-| Memori | `MEMORY.md` and `USER.md`, edited in place | `GET`/`PUT /api/memory` |
-| Skill | installed `SKILL.md` index and bodies | `GET /api/skills`, `/api/skills/{name}` |
+| Thread | streamed answers, tool cards with arguments and output, queued messages, stop | `POST /api/chat`, `POST /api/stop` |
+| Ringkasan | tokens in/out, context gauge, model pin, session and workspace facts | `GET /api/state`, `GET`/`POST /api/models` |
 | Todo | the session's `todo_list` state | `GET /api/todos` |
-| Alat | tool catalogue, model choice, usage, context | `GET /api/tools`, `GET`/`POST /api/models` |
+| Alat | catalogue with the exact JSON Schema sent to the model | `GET /api/tools` |
+| Memori | `MEMORY.md`, `USER.md`, `SOUL.md` edited in place | `GET`/`PUT /api/memory`, `GET`/`PUT /api/soul` |
+| Skill | installed `SKILL.md` index and bodies | `GET /api/skills`, `/api/skills/{name}` |
+| Setelan | temperature, iteration cap, context budget, memory budget — applied live and saved to `AXO_HOME/config.json` | `GET`/`PUT /api/settings` |
+| Sessions | day groups, search, rename, export, delete | `GET`/`POST /api/sessions`, `PATCH`/`DELETE /api/sessions/{id}`, `GET /api/sessions/{id}/export` |
 
-Sessions live in the drawer: `GET /api/sessions`, `POST /api/sessions`,
-`POST /api/sessions/{id}/activate`, `DELETE /api/sessions/{id}`, and
-`GET /api/search?q=` searches the whole stored transcript.
+The status bar under the composer reports the phase, the token counters and the
+context meter; the rail dot mirrors the phase. Nothing in the engine knows the
+web exists.
 
-Composer modes (Chat, Dokumen, Riset, Koding, Slide, Tabel) append one
-instruction line to the message; they never change the tool schemas or the
-system prompt.
+## The mascot
 
-## The companion
-
-The mascot is Axo: the plush body from
-[`EXELYN404/axo`](https://github.com/EXELYN404/axo) (`assets/web/axo-plush.png`),
-with the CSS face, ears, headphones and laptop from `companion-avatar.css`. It
-idles, glances and blinks on its own; the agent's phases drive the rest —
-thinking sways, streaming puts the headphones on and types, a tool call tilts the
-body, an error shakes, and a finished answer smiles.
+The mascot is Axo's plush: the cat-eared hood, cream face and headphones from
+[`EXELYN404/axo`](https://github.com/EXELYN404/axo)
+(`design/axo-identity/assets/companion.svg` + `public/brand/axo-plush.png`),
+rendered once to `assets/axo-mascot.png` and shipped as a plain image. The web
+shell uses it in the rail, the empty state, the assistant avatar and the favicon.
 
 ## Documentation
 

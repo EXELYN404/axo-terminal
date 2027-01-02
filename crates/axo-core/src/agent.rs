@@ -73,6 +73,51 @@ pub struct Agent {
     total_input_tokens: u64,
     total_output_tokens: u64,
     cancel: Arc<std::sync::atomic::AtomicBool>,
+    /// Values a person can change while the process runs. Config holds the
+    /// startup values; these are the ones the loop reads.
+    runtime: RuntimeSettings,
+}
+
+#[derive(Clone, Debug)]
+pub struct RuntimeSettings {
+    pub temperature: f32,
+    pub max_iterations: usize,
+    pub context_window: usize,
+    pub memory_limit: usize,
+}
+
+impl RuntimeSettings {
+    /// Values saved by the settings surface win over the environment, so a
+    /// restart does not silently undo a change made in the UI.
+    pub fn with_saved(mut self, home: &std::path::Path) -> Self {
+        let raw = std::fs::read_to_string(home.join("config.json")).ok();
+        if let Some(raw) = raw {
+            if let Ok(saved) = serde_json::from_str::<serde_json::Value>(&raw) {
+                if let Some(value) = saved.get("temperature").and_then(|v| v.as_f64()) {
+                    self.temperature = value as f32;
+                }
+                if let Some(value) = saved.get("max_iterations").and_then(|v| v.as_u64()) {
+                    self.max_iterations = value as usize;
+                }
+                if let Some(value) = saved.get("context_window").and_then(|v| v.as_u64()) {
+                    self.context_window = value as usize;
+                }
+                if let Some(value) = saved.get("memory_limit").and_then(|v| v.as_u64()) {
+                    self.memory_limit = value as usize;
+                }
+            }
+        }
+        self
+    }
+
+    pub fn from_config(config: &Config) -> Self {
+        Self {
+            temperature: config.temperature,
+            max_iterations: config.max_iterations,
+            context_window: config.context_window,
+            memory_limit: config.memory_limit,
+        }
+    }
 }
 
 impl Agent {
@@ -82,6 +127,7 @@ impl Agent {
         let memory = Arc::new(MemoryStore::new(config.memory_path(), config.user_path()));
         let registry = Registry::new(config.tools.as_deref());
         let llm = AxoLlm::new(&config)?;
+        let runtime = RuntimeSettings::from_config(&config).with_saved(&config.home);
         let mut agent = Self {
             config,
             store,
@@ -97,6 +143,7 @@ impl Agent {
             total_input_tokens: 0,
             total_output_tokens: 0,
             cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            runtime,
         };
         agent.model = agent.config.model.clone().unwrap_or_else(|| "gpt-oss-120b".to_string());
         agent.hydrate()?;
@@ -127,6 +174,17 @@ impl Agent {
     }
 
     /// Shared stop switch: the web server flips it, the loop reads it.
+    pub fn runtime(&self) -> RuntimeSettings {
+        self.runtime.clone()
+    }
+
+    /// Apply a change from the settings surface. Returns the values in force.
+    pub fn set_runtime(&mut self, settings: RuntimeSettings) -> RuntimeSettings {
+        self.runtime = settings;
+        self.memory.set_limit(self.runtime.memory_limit);
+        self.runtime.clone()
+    }
+
     pub fn cancel_handle(&self) -> Arc<std::sync::atomic::AtomicBool> {
         Arc::clone(&self.cancel)
     }
@@ -194,7 +252,7 @@ impl Agent {
         system_prompt: &str,
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> Result<()> {
-        let budget = self.config.context_window;
+        let budget = self.runtime.context_window;
         if budget == 0 || self.estimated_tokens(system_prompt) < budget * 7 / 10 {
             return Ok(());
         }
@@ -231,7 +289,7 @@ impl Agent {
         }
 
         let mut answer = String::new();
-        for _iteration in 0..self.config.max_iterations {
+        for _iteration in 0..self.runtime.max_iterations {
             if crate::llm::cancelled(Some(&self.cancel)) {
                 on_event(AgentEvent::new(Phase::Done).detail(crate::llm::CANCELLED));
                 return Ok(answer);
@@ -245,7 +303,7 @@ impl Agent {
             let request = ChatRequest {
                 messages,
                 tools: self.registry.schemas().to_vec(),
-                temperature: self.config.temperature,
+                temperature: self.runtime.temperature,
                 max_tokens: 0,
             };
 
@@ -389,4 +447,43 @@ fn front_matter(body: &str, key: &str) -> Option<String> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RuntimeSettings;
+
+    fn settings() -> RuntimeSettings {
+        RuntimeSettings { temperature: 0.2, max_iterations: 10, context_window: 8_000, memory_limit: 2_000 }
+    }
+
+    #[test]
+    fn saved_settings_win_over_the_environment() {
+        let home = std::env::temp_dir().join(format!(
+            "axo-settings-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&home).unwrap();
+
+        let untouched = settings().with_saved(&home);
+        assert_eq!(untouched.max_iterations, 10);
+        assert!((untouched.temperature - 0.2).abs() < 1e-6);
+
+        std::fs::write(
+            home.join("config.json"),
+            r#"{"temperature":0.9,"max_iterations":55,"context_window":64000,"memory_limit":3000}"#,
+        )
+        .unwrap();
+        let loaded = settings().with_saved(&home);
+        assert_eq!(loaded.max_iterations, 55);
+        assert_eq!(loaded.context_window, 64_000);
+        assert_eq!(loaded.memory_limit, 3_000);
+        assert!((loaded.temperature - 0.9).abs() < 1e-6);
+
+        std::fs::remove_dir_all(&home).ok();
+    }
 }

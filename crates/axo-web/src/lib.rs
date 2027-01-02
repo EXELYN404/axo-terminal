@@ -42,14 +42,15 @@ pub fn router(agent: Agent, token: String) -> Router {
     Router::new()
         .route("/", get(index))
         .route("/assets/{*path}", get(asset))
-        .route("/favicon.svg", get(asset))
-        .route("/favicon.ico", get(asset))
+        .route("/favicon.svg", get(favicon))
+        .route("/favicon.ico", get(favicon))
         .route("/healthz", get(healthz))
         .route("/api/state", get(state_view))
         .route("/api/messages", get(messages))
         .route("/api/chat", post(chat))
         .route("/api/sessions", get(list_sessions).post(new_session))
-        .route("/api/sessions/{id}", delete(remove_session))
+        .route("/api/sessions/{id}", delete(remove_session).patch(rename_session))
+        .route("/api/sessions/{id}/export", get(export_session))
         .route("/api/sessions/{id}/activate", post(activate_session))
         .route("/api/stop", post(stop))
         .route("/api/memory", get(read_memory).put(write_memory))
@@ -59,6 +60,8 @@ pub fn router(agent: Agent, token: String) -> Router {
         .route("/api/tools", get(list_tools))
         .route("/api/models", get(list_models).post(select_model))
         .route("/api/search", get(search_sessions))
+        .route("/api/settings", get(read_settings).put(write_settings))
+        .route("/api/soul", get(read_soul).put(write_soul))
         .with_state(state)
 }
 
@@ -124,6 +127,17 @@ async fn asset(State(state): State<AppState>, Path(path): Path<String>, headers:
             ([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, "no-cache")], asset.data.to_vec()).into_response()
         }
         None => (StatusCode::NOT_FOUND, format!("asset {path} not found")).into_response(),
+    }
+}
+
+async fn favicon() -> Response {
+    match Assets::get("axo-favicon.png") {
+        Some(asset) => (
+            [(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "max-age=86400")],
+            asset.data.to_vec(),
+        )
+            .into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
     }
 }
 
@@ -278,7 +292,7 @@ async fn read_memory(State(state): State<AppState>, headers: HeaderMap) -> Respo
     Json(json!({
         "memory": agent.memory.read(Target::Memory),
         "user": agent.memory.read(Target::User),
-        "limit": agent.config.memory_limit,
+        "limit": agent.memory.limit(),
         "path": agent.config.memory_path().display().to_string(),
     }))
     .into_response()
@@ -406,16 +420,12 @@ async fn list_tools(State(state): State<AppState>, headers: HeaderMap) -> Respon
                 .get("description")
                 .and_then(|value| value.as_str())
                 .unwrap_or("")
-                .lines()
-                .next()
-                .unwrap_or("")
-                .chars()
-                .take(160)
-                .collect::<String>();
-            json!({"name": name, "description": description})
+                .to_string();
+            let parameters = function.get("parameters").cloned().unwrap_or(json!({}));
+            json!({"name": name, "description": description, "parameters": parameters})
         })
         .collect();
-    Json(json!({"tools": tools})).into_response()
+    Json(json!({"tools": tools, "platform": agent.platform.key()})).into_response()
 }
 
 async fn list_models(State(state): State<AppState>, headers: HeaderMap) -> Response {
@@ -555,6 +565,224 @@ async fn remove_session(State(state): State<AppState>, headers: HeaderMap, Path(
     drop(agent);
     match deleted {
         Ok(()) => Json(json!({"deleted": id})).into_response(),
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct RenameBody {
+    title: String,
+}
+
+async fn rename_session(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(body): Json<RenameBody>,
+) -> Response {
+    if !authorized(&state, &headers, None) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let title = body.title.trim();
+    if title.is_empty() {
+        return (StatusCode::BAD_REQUEST, "empty title").into_response();
+    }
+    let agent = state.agent.lock().await;
+    let renamed = match agent.store.lock() {
+        Ok(store) => store.set_title(&id, &title.chars().take(120).collect::<String>()),
+        Err(_) => Err(anyhow::anyhow!("store busy")),
+    };
+    match renamed {
+        Ok(()) => Json(json!({"ok": true, "title": title})).into_response(),
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct ExportQuery {
+    format: Option<String>,
+}
+
+/// The transcript of one session, as Markdown or as the stored JSON rows.
+async fn export_session(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Query(query): Query<ExportQuery>,
+) -> Response {
+    if !authorized(&state, &headers, None) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let agent = state.agent.lock().await;
+    let messages = match agent.store.lock() {
+        Ok(store) => {
+            let count = store.count(&id).unwrap_or(0);
+            store.window(&id, count.max(1) as usize).unwrap_or_default()
+        }
+        Err(_) => Vec::new(),
+    };
+    drop(agent);
+
+    let markdown = query.format.as_deref().unwrap_or("md") != "json";
+    if !markdown {
+        let rows: Vec<serde_json::Value> = messages
+            .iter()
+            .map(|message| {
+                json!({
+                    "role": message.role,
+                    "content": message.content,
+                    "tool_calls": message.tool_calls,
+                    "tool_call_id": message.tool_call_id,
+                    "name": message.name,
+                })
+            })
+            .collect();
+        return Json(json!({"session": id, "messages": rows})).into_response();
+    }
+
+    let mut out = format!("# Percakapan {id}\n\n");
+    for message in &messages {
+        let body = message.content.clone().unwrap_or_default();
+        match message.role.as_str() {
+            "user" => out.push_str(&format!("## Kamu\n\n{body}\n\n")),
+            "assistant" => {
+                if let Some(calls) = &message.tool_calls {
+                    for call in calls {
+                        let name = call.function.name.as_str();
+                        let args = call.function.arguments.as_str();
+                        out.push_str(&format!("> `{name}` {args}\n\n"));
+                    }
+                }
+                if !body.trim().is_empty() {
+                    out.push_str(&format!("## AXO\n\n{body}\n\n"));
+                }
+            }
+            "tool" => {
+                let name = message.name.clone().unwrap_or_else(|| "tool".to_string());
+                out.push_str(&format!("<details><summary>{name}</summary>\n\n```\n{body}\n```\n\n</details>\n\n"));
+            }
+            _ => {}
+        }
+    }
+    let filename = format!("axo-{id}.md");
+    (
+        [(header::CONTENT_TYPE, "text/markdown; charset=utf-8".to_string()),
+         (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{filename}\""))],
+        out,
+    )
+        .into_response()
+}
+
+#[derive(Deserialize)]
+struct SettingsBody {
+    temperature: Option<f32>,
+    max_iterations: Option<usize>,
+    context_window: Option<usize>,
+    memory_limit: Option<usize>,
+}
+
+fn settings_json(settings: &axo_core::agent::RuntimeSettings) -> serde_json::Value {
+    json!({
+        "temperature": settings.temperature,
+        "max_iterations": settings.max_iterations,
+        "context_window": settings.context_window,
+        "memory_limit": settings.memory_limit,
+    })
+}
+
+async fn read_settings(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if !authorized(&state, &headers, None) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let agent = state.agent.lock().await;
+    let settings = agent.runtime();
+    Json(json!({
+        "settings": settings_json(&settings),
+        "workspace": agent.config.workspace_display(),
+        "home": agent.config.home_display(),
+        "bind": agent.config.bind,
+        "model": agent.model,
+        "provider": agent.provider,
+        "byok": agent.config.api_key.is_some(),
+        "tool_timeout_secs": agent.config.tool_timeout_secs,
+        "tools_filter": agent.config.tools,
+        "soul_path": agent.config.home.join("SOUL.md").display().to_string(),
+    }))
+    .into_response()
+}
+
+async fn write_settings(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<SettingsBody>,
+) -> Response {
+    if !authorized(&state, &headers, None) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let mut agent = state.agent.lock().await;
+    let mut next = agent.runtime();
+    if let Some(value) = body.temperature {
+        next.temperature = value.clamp(0.0, 2.0);
+    }
+    if let Some(value) = body.max_iterations {
+        next.max_iterations = value.clamp(1, 200);
+    }
+    if let Some(value) = body.context_window {
+        next.context_window = value.clamp(2_000, 2_000_000);
+    }
+    if let Some(value) = body.memory_limit {
+        next.memory_limit = value.clamp(200, 40_000);
+    }
+    let applied = agent.set_runtime(next);
+    let path = agent.config.home.join("config.json");
+    let payload = serde_json::to_string_pretty(&settings_json(&applied)).unwrap_or_default();
+    let saved = std::fs::create_dir_all(&agent.config.home)
+        .and_then(|_| std::fs::write(&path, payload))
+        .map_err(|error| error.to_string());
+    match saved {
+        Ok(()) => Json(json!({"ok": true, "settings": settings_json(&applied)})).into_response(),
+        Err(error) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("applied in memory, but writing {} failed: {error}", path.display()),
+        )
+            .into_response(),
+    }
+}
+
+async fn read_soul(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if !authorized(&state, &headers, None) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let agent = state.agent.lock().await;
+    let path = agent.config.home.join("SOUL.md");
+    let body = std::fs::read_to_string(&path).unwrap_or_default();
+    Json(json!({"body": body, "path": path.display().to_string()})).into_response()
+}
+
+#[derive(Deserialize)]
+struct SoulBody {
+    body: String,
+}
+
+/// SOUL.md replaces the identity line of the system prompt, so it is written
+/// as-is and only bounded in size.
+async fn write_soul(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<SoulBody>,
+) -> Response {
+    if !authorized(&state, &headers, None) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    if body.body.chars().count() > 8_000 {
+        return (StatusCode::BAD_REQUEST, "SOUL.md is limited to 8000 characters").into_response();
+    }
+    let agent = state.agent.lock().await;
+    let path = agent.config.home.join("SOUL.md");
+    let result = std::fs::create_dir_all(&agent.config.home)
+        .and_then(|_| std::fs::write(&path, &body.body));
+    match result {
+        Ok(()) => Json(json!({"ok": true})).into_response(),
         Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
     }
 }

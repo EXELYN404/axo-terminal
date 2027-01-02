@@ -83,6 +83,52 @@ async fn serve(args: &[String]) -> Result<()> {
     axo_web::serve(config, bind).await
 }
 
+
+/// The opening banner: Axo as a block-art plush. Pink hood (256-colour 218),
+/// cream face (230), dark ink (236). Plain ASCII when colour is off.
+const BANNER: [&str; 9] = [
+    "    ▄▄▄   ▄▄▄    ",
+    "  ▄███████████▄  ",
+    " ███████████████ ",
+    " ███▄▄▄▄▄▄▄▄▄███ ",
+    " ████ ●   ● ████ ",
+    " ████   ‿   ████ ",
+    " ███▀▀▀▀▀▀▀▀▀███ ",
+    "  ▀███████████▀  ",
+    "    ▀▀   ▀▀      ",
+];
+
+fn banner(use_colour: bool) -> String {
+    let mut out = String::new();
+    for (row, line) in BANNER.iter().enumerate() {
+        for (col, glyph) in line.chars().enumerate() {
+            let face = (3..7).contains(&row) && (4..13).contains(&col);
+            let ink = glyph == '●' || glyph == '‿';
+            let colour = if ink {
+                "\u{1b}[38;5;236m"
+            } else if face {
+                "\u{1b}[38;5;230m"
+            } else {
+                "\u{1b}[38;5;218m"
+            };
+            if use_colour {
+                out.push_str(colour);
+                out.push(glyph);
+                out.push_str("\u{1b}[0m");
+            } else {
+                out.push(glyph);
+            }
+        }
+        out.push('\n');
+    }
+    out
+}
+
+fn colour_allowed() -> bool {
+    std::env::var_os("NO_COLOR").is_none()
+        && std::env::var("TERM").map(|term| term != "dumb").unwrap_or(true)
+}
+
 async fn chat(args: &[String]) -> Result<()> {
     let mut config = Config::default();
     if let Some(model) = flag(args, "--model") {
@@ -93,7 +139,8 @@ async fn chat(args: &[String]) -> Result<()> {
     }
     let session = flag(args, "--session").unwrap_or_else(|| "cli".to_string());
     let mut agent = Agent::new(Arc::new(config), session, Platform::Cli)?;
-    println!("AXO AGENT {} — model {} via axollm. Ctrl-D to exit.", env!("CARGO_PKG_VERSION"), agent.model);
+    print!("{}", banner(colour_allowed()));
+    println!("AXO AGENT {} — model {}. Ctrl-D to exit.", env!("CARGO_PKG_VERSION"), agent.model);
     let mut line = String::new();
     loop {
         use std::io::{BufRead, Write};

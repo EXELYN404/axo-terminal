@@ -43,13 +43,19 @@ impl Target {
 pub struct MemoryStore {
     pub memory_path: std::path::PathBuf,
     pub user_path: std::path::PathBuf,
-    pub limit: usize,
+    /// The budget can change while the process runs, so it is atomic rather
+    /// than a plain field.
+    pub limit: std::sync::atomic::AtomicUsize,
 }
 
 impl MemoryStore {
     pub fn new(memory_path: impl Into<std::path::PathBuf>, user_path: impl Into<std::path::PathBuf>) -> Self {
         let limit = std::env::var("AXO_MEMORY_LIMIT").ok().and_then(|v| v.parse().ok()).unwrap_or(DEFAULT_LIMIT);
-        Self { memory_path: memory_path.into(), user_path: user_path.into(), limit }
+        Self {
+            memory_path: memory_path.into(),
+            user_path: user_path.into(),
+            limit: std::sync::atomic::AtomicUsize::new(limit),
+        }
     }
 
     fn path(&self, target: Target) -> &Path {
@@ -57,6 +63,14 @@ impl MemoryStore {
             Target::Memory => &self.memory_path,
             Target::User => &self.user_path,
         }
+    }
+
+    pub fn set_limit(&self, limit: usize) {
+        self.limit.store(limit.max(200), std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub fn limit(&self) -> usize {
+        self.limit.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     pub fn read(&self, target: Target) -> String {
@@ -97,18 +111,18 @@ impl MemoryStore {
         body.push_str(trimmed);
         body.push('\n');
         let used = body.chars().count();
-        if used > self.limit {
+        if used > self.limit() {
             return Ok(format!(
                 "Rejected: {} would reach {used} chars, over the {limit} char budget. Reissue as ONE batch that removes or shortens stale entries and adds this one together.",
                 target.file_name(),
-                limit = self.limit
+                limit = self.limit()
             ));
         }
         self.write(target, &body)?;
         Ok(format!(
             "Saved to {}. {used}/{} chars used.",
             target.file_name(),
-            self.limit
+            self.limit()
         ))
     }
 
@@ -123,11 +137,11 @@ impl MemoryStore {
         }
         let updated = body.replacen(old_text, new_text, 1);
         let used = updated.chars().count();
-        if used > self.limit {
-            return Ok(format!("Rejected: patch would reach {used} chars, over the {} char budget.", self.limit));
+        if used > self.limit() {
+            return Ok(format!("Rejected: patch would reach {used} chars, over the {} char budget.", self.limit()));
         }
         self.write(target, &updated)?;
-        Ok(format!("Patched {}. {used}/{} chars used.", target.file_name(), self.limit))
+        Ok(format!("Patched {}. {used}/{} chars used.", target.file_name(), self.limit()))
     }
 
     pub fn remove(&self, target: Target, old_text: &str) -> Result<String> {

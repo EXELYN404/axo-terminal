@@ -56,12 +56,12 @@ the full history from SQLite.
 No code path may grow the message vector without a bound. `store::WINDOW` is the
 ceiling for the working window; older messages come from SQLite on demand.
 
-## 8. Every phase reaches the mascot
+## 8. Every phase reaches the shell
 
-The web client maps each `AgentEvent` phase to the companion's state through
-`setPhase` in `assets/web/app.js`. A new phase must be added to `Phase`, to the
-SSE mapping in `crates/axo-web/src/lib.rs`, and to `PHASE_COPY` / `setPhase` in
-the same commit.
+The web client maps each `AgentEvent` phase to the rail dot, the status bar and
+the composer through `setPhase` in `assets/web/app.js`. A new phase must be added
+to `Phase`, to the SSE mapping in `crates/axo-web/src/lib.rs`, and to
+`PHASE_TEXT` / `setPhase` in the same commit.
 
 ## 9. Verify before reporting
 
@@ -76,31 +76,40 @@ cargo build --release && ls -lh target/release/axo
 A turn must also be run end to end against a live model — a compile is not proof
 that tool calling works.
 
-## 10. The shell is Axo's design system, copied
+## 10. Axo is the reference, not the layout
 
-`assets/web/muse/*.css` are Axo's own stylesheets (`axo-shell.css`,
-`axo-chat.css`, `axo-home.css`, `axo-pages.css`, `axo-skin.css`, `tokens.css`,
-`companion-avatar.css`, `loader.css`). They are copied, not re-authored: layout,
-radii, glass fills and the mascot's proportions come from there, so a change to
-one of these files must come from upstream, not from a local preference.
+Axo (`EXELYN404/axo`) supplies the palette and the mascot, and nothing else. The
+shell is a three-column console — rail, stage, inspector — written for this
+project in `assets/web/app.css`, because a chat screen sized for a phone cannot
+show a tool schema, a session list and a token meter at the same time.
 
-`assets/web/muse/agent.css` is the only local layer. It exists for what a
-Rust-served shell needs and Axo gets from Tailwind: the preflight resets
-(`box-sizing`, `margin`), `display:flex` on bars, and the surfaces AXO adds
-(thread, tool cards, panel pages, scrim). Deviations from Axo are limited to:
+What must come from Axo: the colours (pink hood `#FFB6C1`, cream face `#FFF0E5`,
+warm paper background), the mascot art, and the soft, low-contrast surface
+treatment. What must not be copied: layout, component inventory, navigation.
 
-- no Tailwind build step, so its utilities are replaced by explicit rules;
-- the floating tab bar stays visible at every width, because this shell has no
-  desktop sidebar;
-- the status pill is wider than 132px, because a model id is longer than a
-  provider name.
-
-Anything beyond that list is a redesign, and a redesign is out of scope.
+The mascot is an image (`assets/axo-mascot.png`), rendered from Axo's
+`companion.svg`. A CSS face built from divs was tried and read as a pale blob at
+every size below 96px; it is not coming back.
 
 ## 11. Every Hermes capability has a surface
 
 A capability that only exists in the engine is invisible, and an invisible
-capability gets rebuilt worse. The web shell therefore keeps one tab per
-capability family — chat, memory (`MEMORY.md`/`USER.md`), skills, todos, tools
-and model — and each tab reads and writes through the same core the agent uses.
-Adding a tool that needs a human-visible state means adding its surface too.
+capability gets rebuilt worse. The shell therefore keeps one surface per
+capability family: the thread (streaming, tool cards, queued messages, stop), the
+rail (sessions: list, search, new, rename, export, delete), and the inspector
+tabs (Ringkasan, Todo, Alat, Memori, Skill, Setelan).
+
+Each surface reads and writes through the same core the agent uses; none of them
+reimplements a rule. Adding a tool that needs a human-visible state means adding
+its surface in the same commit.
+
+## 12. Settings apply to the running process
+
+`PUT /api/settings` must change the loop that is already running — temperature,
+iteration cap, context budget, memory budget live in `RuntimeSettings` inside
+`Agent`, not only in `Config`. The values are written to `AXO_HOME/config.json`
+so a restart does not undo them, and `RuntimeSettings::with_saved` loads them
+after the environment.
+
+A settings screen that only takes effect after a restart is a lie on a device
+that is supposed to run for days.

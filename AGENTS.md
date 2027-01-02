@@ -16,8 +16,8 @@ crates/axo-core/   engine: agent loop, prompt, tools, store, memory, compaction
 crates/axo-web/    axum server + rust-embed assets (SSE streaming)
 crates/axo/        the `axo` binary (serve, chat, version)
 assets/tools/      Hermes tool JSON Schemas, verbatim — do not edit
-assets/web/        web UI: index.html, app.js, the plush art
-assets/web/muse/   Axo's stylesheets, copied; agent.css is the local layer
+assets/            mascot PNGs rendered from Axo's companion.svg
+assets/web/        web shell: index.html, app.css, app.js, embedded mascot
 scripts/dev/       extractors and the parity verifier
 docs/              parity audit and invariants
 ```
@@ -25,8 +25,8 @@ docs/              parity audit and invariants
 ## Commands
 
 ```bash
-cargo test                                   # 17 engine tests
-cargo build --release                        # 4.9 MB binary
+cargo test                                   # 20 engine tests
+cargo build --release                        # 5.1 MB binary
 cargo run -- serve --bind 127.0.0.1:8080     # web chat
 cargo run -- chat                            # terminal chat
 python3 scripts/dev/verify-hermes-parity.py --hermes /tmp/hermes-upstream
