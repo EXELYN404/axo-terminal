@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#f6f1ea" />
+    <title>AXO AGENT</title>
+    <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/assets/companion-avatar.css" />
+    <link rel="stylesheet" href="/assets/app.css" />
+  </head>
+  <body>
+    <main class="app">
+      <header class="topbar">
+        <button class="icon-button" id="menu-button" aria-label="Percakapan">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10" /></svg>
+        </button>
+        <div class="brand">
+          <span class="avatar-slot">
+            <span class="companion-avatar alive working" id="brand-avatar" aria-hidden="true">
+              <span class="companion-body"></span>
+              <span class="companion-face"><i></i><i></i><b></b></span>
+              <span class="companion-headphones"></span>
+              <span class="companion-laptop"></span>
+            </span>
+          </span>
+          <div class="brand-text">
+            <h1>AXO AGENT</h1>
+            <p id="status-line">siap</p>
+          </div>
+        </div>
+        <button class="icon-button" id="new-button" aria-label="Percakapan baru">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+        </button>
+      </header>
+
+      <section class="stage" id="stage">
+        <div class="hero" id="hero">
+          <div class="mascot" data-mood="calm">
+            <span class="avatar-slot">
+              <span class="companion-avatar alive" id="mascot-avatar" aria-hidden="true">
+                <span class="companion-body"></span>
+                <span class="companion-face"><i></i><i></i><b></b></span>
+                <span class="companion-headphones"></span>
+                <span class="companion-laptop"></span>
+              </span>
+            </span>
+          </div>
+          <h2>Halo, aku Axo.</h2>
+          <p class="hero-sub" id="hero-sub">Tanya apa saja, atau minta aku mengerjakan sesuatu di perangkat ini.</p>
+          <div class="suggestions" id="suggestions">
+            <button data-prompt="Lihat isi direktori kerja dan ringkas isinya.">Lihat direktori kerja</button>
+            <button data-prompt="Cek versi Rust dan Node yang terpasang di mesin ini.">Cek versi perkakas</button>
+            <button data-prompt="Buat file catatan.md berisi tiga ide proyek kecil.">Buat catatan</button>
+          </div>
+        </div>
+        <div class="thread" id="thread" hidden></div>
+      </section>
+
+      <form class="composer" id="composer">
+        <label class="sr-only" for="input">Pesan</label>
+        <textarea id="input" rows="1" placeholder="Pesan" autocomplete="off"></textarea>
+        <button type="submit" id="send" aria-label="Kirim">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
+        </button>
+      </form>
+    </main>
+
+    <aside class="sheet" id="sheet" hidden>
+      <div class="sheet-head">
+        <h2>Percakapan</h2>
+        <button class="icon-button" id="sheet-close" aria-label="Tutup">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+        </button>
+      </div>
+      <ul class="session-list" id="session-list"></ul>
+      <div class="sheet-foot" id="sheet-foot">memuat…</div>
+    </aside>
+    <div class="scrim" id="scrim" hidden></div>
+
+    <script src="/assets/app.js" defer></script>
+  </body>
+</html>

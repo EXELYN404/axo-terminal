@@ -1,0 +1,17 @@
+[package]
+name = "axo"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "axo"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+axo-core = { path = "../axo-core" }
+axo-web = { path = "../axo-web" }
+serde_json.workspace = true
+tokio.workspace = true
