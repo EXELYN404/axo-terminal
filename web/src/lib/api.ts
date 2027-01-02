@@ -258,4 +258,105 @@ export const api = {
     request<{ ok: boolean; section_html: string }>("/api/canvas/revise", post(body)),
   openChat: (body: ChatRequest, signal: AbortSignal) =>
     fetch(engineUrl("/v1/chat"), { ...post(body), signal }),
+
+  // Hermes surfaces: skills, memory files, workspace, cron, toolsets.
+  skillsList: () => request<{ skills: SkillInfo[]; count: number; dir: string }>("/api/skills"),
+  skill: (name: string) =>
+    request<{ name: string; content: string }>(`/api/skills/${encodeURIComponent(name)}`),
+  saveSkill: (name: string, content: string) =>
+    request<{ name: string; bytes: number }>(`/api/skills/${encodeURIComponent(name)}`, {
+      ...post({ content }),
+      method: "PUT",
+    }),
+  createSkill: (name: string, content = "") =>
+    request<{ name: string; bytes: number }>("/api/skills", post({ name, content })),
+  deleteSkill: (name: string) =>
+    request<{ removed: string }>(`/api/skills/${encodeURIComponent(name)}`, { method: "DELETE" }),
+  installSkill: (url: string, name = "") =>
+    request<{ name: string; bytes: number }>("/api/skills/install", post({ url, name })),
+  memoryFile: (target: "memory" | "user") =>
+    request<MemoryFile>(`/api/memory/file?target=${target}`),
+  saveMemoryFile: (target: "memory" | "user", content: string) =>
+    request<{ bytes: number }>("/api/memory/file", { ...post({ target, content }), method: "PUT" }),
+  workspace: (path = "") =>
+    request<WorkspaceListing>(`/api/workspace?path=${encodeURIComponent(path)}`),
+  workspaceFile: (path: string) =>
+    request<WorkspaceFile>(`/api/workspace/file?path=${encodeURIComponent(path)}`),
+  tools: () => request<{ count: number; tools: ToolInfo[] }>("/api/tools"),
+  engine: () => request<EngineInfo>("/api/engine"),
+  applyEngine: (body: { model?: string; api_key?: string; base_url?: string }) =>
+    request<{ provider: string; model: string }>("/api/engine", post(body)),
+  cron: () => request<{ jobs: CronJob[]; running: CronTask[]; now: number }>("/api/cron"),
+  createCron: (body: { name: string; prompt: string; every_minutes: number }) =>
+    request<{ job: CronJob }>("/api/cron", post(body)),
+  toggleCron: (id: string, enabled: boolean) =>
+    request<{ job: CronJob }>(`/api/cron/${encodeURIComponent(id)}`, {
+      ...post({ enabled }),
+      method: "PATCH",
+    }),
+  deleteCron: (id: string) =>
+    request<{ removed: boolean }>(`/api/cron/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  runCron: (id: string) =>
+    request<{ started: string }>(`/api/cron/${encodeURIComponent(id)}/run`, { method: "POST" }),
 };
+
+export type SkillInfo = {
+  name: string;
+  description: string;
+  category: string | null;
+  bytes: number;
+  path: string;
+};
+
+export type MemoryFile = {
+  target: "memory" | "user";
+  file: string;
+  content: string;
+  bytes: number;
+  limit: number;
+  path: string;
+};
+
+export type WorkspaceEntry = {
+  name: string;
+  path: string;
+  dir: boolean;
+  size: number;
+  modified: number;
+  kind: string;
+};
+
+export type WorkspaceListing = { path: string; root: string; entries: WorkspaceEntry[] };
+
+export type WorkspaceFile = { path: string; content: string; kind: string; binary: boolean };
+
+export type ToolInfo = { name: string; description: string; parameters: unknown };
+
+export type EngineInfo = {
+  provider: "axollm" | "byok";
+  label: string;
+  model: string;
+  pinned: string | null;
+  models: Array<{ model: string; label: string }>;
+  tools: number;
+  zero_setup: boolean;
+  workspace: string;
+  home: string;
+  version: string;
+};
+
+export type CronJob = {
+  id: string;
+  name: string;
+  prompt: string;
+  every_minutes: number;
+  enabled: boolean;
+  created_at: number;
+  next_run: number;
+  last_run: number | null;
+  last_status: string | null;
+  last_output: string | null;
+  runs: number;
+};
+
+export type CronTask = { id: string; name: string; started_at: number; session: string };

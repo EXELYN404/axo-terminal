@@ -31,6 +31,35 @@ function Glyph({
   );
 }
 
+export function SkillsGlyph(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M4.2 5.4A2.2 2.2 0 0 1 6.4 3.2H12v17.6H6.4a2.2 2.2 0 0 0-2.2 2.2Z" transform="translate(0 -1)" />
+      <path d="M19.8 5.4a2.2 2.2 0 0 0-2.2-2.2H12v17.6h5.6a2.2 2.2 0 0 1 2.2 2.2Z" transform="translate(0 -1)" />
+    </Glyph>
+  );
+}
+
+export function MemoryGlyph(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <rect x="3.4" y="4.4" width="17.2" height="6.4" rx="2.2" />
+      <rect x="3.4" y="13.2" width="17.2" height="6.4" rx="2.2" />
+      <path d="M7 7.6h.01M7 16.4h.01" />
+    </Glyph>
+  );
+}
+
+export function CronGlyph(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <circle cx="12" cy="12.6" r="8.2" />
+      <path d="M12 8.4v4.2l3 1.8" />
+      <path d="M9.4 2.6h5.2" />
+    </Glyph>
+  );
+}
+
 export function ChatGlyph(props: IconProps) {
   return (
     <Glyph {...props}>

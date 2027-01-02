@@ -78,6 +78,7 @@ impl Registry {
         Self { tools, names }
     }
 
+    /// The wire schemas, in catalogue order. The UI lists them verbatim.
     pub fn schemas(&self) -> &[Value] {
         &self.tools
     }

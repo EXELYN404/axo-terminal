@@ -222,6 +222,25 @@ impl Agent {
         self.llm.has_byok()
     }
 
+    /// Apply a provider choice without restarting the process.
+    pub fn set_provider(&mut self, base_url: Option<String>, api_key: Option<String>, model: Option<String>) {
+        let endpoint = match (base_url, api_key) {
+            (Some(base_url), Some(api_key)) if !base_url.trim().is_empty() && !api_key.trim().is_empty() => {
+                Some(crate::llm::Endpoint {
+                    label: "BYOK".to_string(),
+                    base_url: base_url.trim().trim_end_matches('/').to_string(),
+                    api_key: Some(api_key),
+                    model: model.clone().unwrap_or_else(|| self.model.clone()),
+                })
+            }
+            _ => None,
+        };
+        self.llm.set_byok(endpoint);
+        if let Some(model) = model.filter(|model| !model.trim().is_empty()) {
+            self.model = model;
+        }
+    }
+
     fn system_prompt(&self) -> String {
         let inputs = PromptInputs {
             config: &self.config,

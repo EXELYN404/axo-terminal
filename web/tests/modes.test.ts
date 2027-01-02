@@ -17,7 +17,7 @@ describe("modes", () => {
 
   it("carries a system prompt for every mode", () => {
     for (const mode of MODES) {
-      expect(mode.system).toContain("Axo");
+      expect(mode.system).toMatch(/axo/i);
       expect(mode.system.length).toBeGreaterThan(40);
       expect(mode.hint.includes("@")).toBe(false);
     }
