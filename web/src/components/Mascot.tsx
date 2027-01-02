@@ -63,7 +63,7 @@ export function MascotHome({
       )}
       <span className="axo-mascot-badge">AXO AGENT</span>
       <h1 className="axo-home-title">{greeting}</h1>
-      <p className="axo-home-sub">What's on your mind?</p>
+      <p className="axo-home-sub">Mau dikerjakan apa?</p>
     </div>
   );
 }
