@@ -165,3 +165,24 @@ reload rule. This is the largest known parity gap and the next piece of work.
 
 Each of these is a capability gap, not a change to what the agent already knows
 how to do.
+
+## 9. The shell: Hermes capabilities, Axo screens
+
+The web UI is Axo's design system serving Hermes' capabilities. Layout and
+components come from Axo's stylesheets (`assets/web/muse/`); the data behind
+them comes from the same core the CLI uses, so nothing in the engine knows the
+web exists.
+
+| Hermes capability | Where it lives in the shell |
+| --- | --- |
+| Streaming answer, tool calls, phases | chat thread: bubbles, tool cards, companion state |
+| Stop mid-answer | composer swaps send for stop; `POST /api/stop` flips the loop's flag |
+| `MEMORY.md` / `USER.md` | Memori tab, edited in place and read at every turn |
+| `skills_list` / `skill_view` | Skill tab: index plus `SKILL.md` bodies |
+| `todo_list` | Todo tab, reading the session's stored list |
+| Tool catalogue and model choice | Alat tab: tool names and descriptions, model chips, usage and context |
+| Sessions and `session_search` | drawer: day groups, activate, delete, search |
+
+Composer modes (Chat, Dokumen, Riset, Koding, Slide, Tabel) are the one place
+where the shell touches a message: a mode appends a single instruction line.
+They never edit a schema, the system prompt or the agentic loop.

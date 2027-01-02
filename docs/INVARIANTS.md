@@ -58,9 +58,10 @@ ceiling for the working window; older messages come from SQLite on demand.
 
 ## 8. Every phase reaches the mascot
 
-The web client maps each `AgentEvent` phase to an animation. A new phase must be
-added to `Phase`, to the SSE mapping in `crates/axo-web/src/lib.rs`, and to the
-`PHASE_CLASSES` handling in `assets/web/app.js` in the same commit.
+The web client maps each `AgentEvent` phase to the companion's state through
+`setPhase` in `assets/web/app.js`. A new phase must be added to `Phase`, to the
+SSE mapping in `crates/axo-web/src/lib.rs`, and to `PHASE_COPY` / `setPhase` in
+the same commit.
 
 ## 9. Verify before reporting
 
@@ -74,3 +75,32 @@ cargo build --release && ls -lh target/release/axo
 
 A turn must also be run end to end against a live model — a compile is not proof
 that tool calling works.
+
+## 10. The shell is Axo's design system, copied
+
+`assets/web/muse/*.css` are Axo's own stylesheets (`axo-shell.css`,
+`axo-chat.css`, `axo-home.css`, `axo-pages.css`, `axo-skin.css`, `tokens.css`,
+`companion-avatar.css`, `loader.css`). They are copied, not re-authored: layout,
+radii, glass fills and the mascot's proportions come from there, so a change to
+one of these files must come from upstream, not from a local preference.
+
+`assets/web/muse/agent.css` is the only local layer. It exists for what a
+Rust-served shell needs and Axo gets from Tailwind: the preflight resets
+(`box-sizing`, `margin`), `display:flex` on bars, and the surfaces AXO adds
+(thread, tool cards, panel pages, scrim). Deviations from Axo are limited to:
+
+- no Tailwind build step, so its utilities are replaced by explicit rules;
+- the floating tab bar stays visible at every width, because this shell has no
+  desktop sidebar;
+- the status pill is wider than 132px, because a model id is longer than a
+  provider name.
+
+Anything beyond that list is a redesign, and a redesign is out of scope.
+
+## 11. Every Hermes capability has a surface
+
+A capability that only exists in the engine is invisible, and an invisible
+capability gets rebuilt worse. The web shell therefore keeps one tab per
+capability family — chat, memory (`MEMORY.md`/`USER.md`), skills, todos, tools
+and model — and each tab reads and writes through the same core the agent uses.
+Adding a tool that needs a human-visible state means adding its surface too.

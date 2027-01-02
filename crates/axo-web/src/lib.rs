@@ -20,6 +20,7 @@ use tokio::sync::{mpsc, Mutex};
 
 use axo_core::agent::{Agent, AgentEvent, Phase};
 use axo_core::prompt::Platform;
+use axo_core::memory::Target;
 use axo_core::Config;
 
 #[derive(RustEmbed)]
@@ -30,10 +31,14 @@ struct Assets;
 pub struct AppState {
     agent: Arc<Mutex<Agent>>,
     token: String,
+    /// Held outside the agent lock: a turn holds that lock for its whole
+    /// duration, so a stop that needed it could never arrive in time.
+    cancel: Arc<std::sync::atomic::AtomicBool>,
 }
 
 pub fn router(agent: Agent, token: String) -> Router {
-    let state = AppState { agent: Arc::new(Mutex::new(agent)), token };
+    let cancel = agent.cancel_handle();
+    let state = AppState { agent: Arc::new(Mutex::new(agent)), token, cancel };
     Router::new()
         .route("/", get(index))
         .route("/assets/{*path}", get(asset))
@@ -46,6 +51,14 @@ pub fn router(agent: Agent, token: String) -> Router {
         .route("/api/sessions", get(list_sessions).post(new_session))
         .route("/api/sessions/{id}", delete(remove_session))
         .route("/api/sessions/{id}/activate", post(activate_session))
+        .route("/api/stop", post(stop))
+        .route("/api/memory", get(read_memory).put(write_memory))
+        .route("/api/skills", get(list_skills))
+        .route("/api/skills/{name}", get(read_skill))
+        .route("/api/todos", get(read_todos))
+        .route("/api/tools", get(list_tools))
+        .route("/api/models", get(list_models).post(select_model))
+        .route("/api/search", get(search_sessions))
         .with_state(state)
 }
 
@@ -139,6 +152,12 @@ async fn state_view(State(state): State<AppState>, headers: HeaderMap) -> Respon
         Ok(store) => store.sessions().unwrap_or_default(),
         Err(_) => Vec::new(),
     };
+    let (input_tokens, output_tokens) = agent.usage();
+    let context_used: usize = agent
+        .window()
+        .iter()
+        .map(|message| message.content.as_deref().unwrap_or_default().chars().count() / 4)
+        .sum();
     Json(json!({
         "model": agent.model,
         "provider": agent.provider,
@@ -147,6 +166,10 @@ async fn state_view(State(state): State<AppState>, headers: HeaderMap) -> Respon
         "platform": agent.platform.key(),
         "history": agent.history_len(),
         "sessions": sessions,
+        "usage": {"input": input_tokens, "output": output_tokens},
+        "context": {"used": context_used, "limit": agent.config.context_window},
+        "workspace": agent.config.workspace_display(),
+        "home": agent.config.home_display(),
     }))
     .into_response()
 }
@@ -159,11 +182,20 @@ async fn messages(State(state): State<AppState>, headers: HeaderMap) -> Response
     let items: Vec<serde_json::Value> = agent
         .window()
         .iter()
-        .filter(|message| message.role == "user" || message.role == "assistant")
+        .filter(|message| {
+            message.role == "user" || message.role == "assistant" || message.role == "tool"
+        })
         .filter_map(|message| {
             let content = message.content.clone().unwrap_or_default();
             if content.trim().is_empty() {
                 return None;
+            }
+            if message.role == "tool" {
+                return Some(json!({
+                    "role": "tool",
+                    "name": message.name.clone().unwrap_or_default(),
+                    "content": axo_core::llm::snippet(&content, 400),
+                }));
             }
             Some(json!({"role": message.role, "content": content}))
         })
@@ -188,8 +220,15 @@ async fn chat(State(state): State<AppState>, headers: HeaderMap, Json(body): Jso
             let _ = sender.try_send(event);
         };
         let mut guard = agent.lock().await;
+        guard.reset_cancel();
         if let Err(error) = guard.run_turn(&body.message, &mut forward).await {
-            let _ = tx.send(AgentEvent::new(Phase::Error).detail(error.to_string())).await;
+            let detail = error.to_string();
+            let event = if detail.contains(axo_core::llm::CANCELLED) {
+                AgentEvent::new(Phase::Done).detail(axo_core::llm::CANCELLED)
+            } else {
+                AgentEvent::new(Phase::Error).detail(detail)
+            };
+            let _ = tx.send(event).await;
         }
     });
     Sse::new(event_stream(rx)).keep_alive(axum::response::sse::KeepAlive::default()).into_response()
@@ -213,6 +252,243 @@ fn event_stream(rx: mpsc::Receiver<AgentEvent>) -> impl Stream<Item = Result<Eve
         });
         Some((Ok(Event::default().data(payload.to_string())), rx))
     })
+}
+
+async fn stop(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if !authorized(&state, &headers, None) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    state
+        .cancel
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    Json(json!({"ok": true})).into_response()
+}
+
+#[derive(Deserialize)]
+struct MemoryBody {
+    target: String,
+    body: String,
+}
+
+async fn read_memory(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if !authorized(&state, &headers, None) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let agent = state.agent.lock().await;
+    Json(json!({
+        "memory": agent.memory.read(Target::Memory),
+        "user": agent.memory.read(Target::User),
+        "limit": agent.config.memory_limit,
+        "path": agent.config.memory_path().display().to_string(),
+    }))
+    .into_response()
+}
+
+async fn write_memory(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<MemoryBody>,
+) -> Response {
+    if !authorized(&state, &headers, None) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let Some(target) = Target::parse(&body.target) else {
+        return (StatusCode::BAD_REQUEST, "unknown memory target").into_response();
+    };
+    let agent = state.agent.lock().await;
+    match agent.memory.write(target, &body.body) {
+        Ok(()) => Json(json!({"ok": true})).into_response(),
+        Err(error) => (StatusCode::BAD_REQUEST, error.to_string()).into_response(),
+    }
+}
+
+async fn list_skills(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if !authorized(&state, &headers, None) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let agent = state.agent.lock().await;
+    let skills = axo_core::agent::load_skills(&agent.config.skills_dir());
+    Json(json!({
+        "dir": agent.config.skills_dir().display().to_string(),
+        "skills": skills,
+    }))
+    .into_response()
+}
+
+async fn read_skill(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(name): Path<String>,
+) -> Response {
+    if !authorized(&state, &headers, None) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let agent = state.agent.lock().await;
+    let dir = agent.config.skills_dir();
+    let candidates = [
+        dir.join(&name).join("SKILL.md"),
+        dir.join(&name),
+    ];
+    for path in candidates {
+        if path.is_file() {
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                return Json(json!({"name": name, "body": text})).into_response();
+            }
+        }
+    }
+    for entry in walkdir(&dir) {
+        if entry.file_name().and_then(|value| value.to_str()) != Some("SKILL.md") {
+            continue;
+        }
+        if entry
+            .parent()
+            .and_then(|parent| parent.file_name())
+            .and_then(|value| value.to_str())
+            .map(|value| value == name)
+            .unwrap_or(false)
+        {
+            if let Ok(text) = std::fs::read_to_string(&entry) {
+                return Json(json!({"name": name, "body": text})).into_response();
+            }
+        }
+    }
+    (StatusCode::NOT_FOUND, "skill not found").into_response()
+}
+
+fn walkdir(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(current) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&current) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else {
+                out.push(path);
+            }
+        }
+    }
+    out
+}
+
+async fn read_todos(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if !authorized(&state, &headers, None) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let agent = state.agent.lock().await;
+    let key = format!("todos:{}", agent.session_id());
+    let raw = agent
+        .store
+        .lock()
+        .ok()
+        .and_then(|store| store.kv_get(&key).ok().flatten())
+        .unwrap_or_else(|| "[]".to_string());
+    let todos: serde_json::Value = serde_json::from_str(&raw).unwrap_or_else(|_| json!([]));
+    Json(json!({"session": agent.session_id(), "todos": todos})).into_response()
+}
+
+async fn list_tools(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if !authorized(&state, &headers, None) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let agent = state.agent.lock().await;
+    let tools: Vec<serde_json::Value> = agent
+        .registry
+        .schemas()
+        .iter()
+        .map(|schema| {
+            // The registry stores the OpenAI envelope; the API reports the
+            // function object inside it.
+            let function = schema.get("function").unwrap_or(schema);
+            let name = function.get("name").and_then(|value| value.as_str()).unwrap_or("");
+            let description = function
+                .get("description")
+                .and_then(|value| value.as_str())
+                .unwrap_or("")
+                .lines()
+                .next()
+                .unwrap_or("")
+                .chars()
+                .take(160)
+                .collect::<String>();
+            json!({"name": name, "description": description})
+        })
+        .collect();
+    Json(json!({"tools": tools})).into_response()
+}
+
+async fn list_models(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if !authorized(&state, &headers, None) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let agent = state.agent.lock().await;
+    Json(json!({
+        "current": agent.model,
+        "provider": agent.provider,
+        "models": agent.llm.catalogue(),
+        "byok": agent.config.api_key.is_some(),
+    }))
+    .into_response()
+}
+
+#[derive(Deserialize)]
+struct ModelBody {
+    model: String,
+}
+
+async fn select_model(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<ModelBody>,
+) -> Response {
+    if !authorized(&state, &headers, None) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let mut agent = state.agent.lock().await;
+    if body.model == "auto" {
+        agent.llm.pin(None);
+        agent.model = "auto".to_string();
+        return Json(json!({"ok": true, "model": agent.model})).into_response();
+    }
+    let catalogue = agent.llm.catalogue();
+    if !catalogue.iter().any(|entry| entry.split('|').next() == Some(body.model.as_str())) {
+        return (StatusCode::BAD_REQUEST, "unknown model").into_response();
+    }
+    agent.llm.pin(Some(&body.model));
+    agent.model = body.model.clone();
+    Json(json!({"ok": true, "model": agent.model})).into_response()
+}
+
+async fn search_sessions(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    if !authorized(&state, &headers, None) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let needle = query.get("q").cloned().unwrap_or_default();
+    if needle.trim().is_empty() {
+        return Json(json!({"hits": []})).into_response();
+    }
+    let agent = state.agent.lock().await;
+    let hits = agent
+        .store
+        .lock()
+        .ok()
+        .and_then(|store| store.search(&needle, 30).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(session, role, content)| {
+            json!({
+                "session": session,
+                "role": role,
+                "content": axo_core::llm::snippet(&content, 240),
+            })
+        })
+        .collect::<Vec<_>>();
+    Json(json!({"hits": hits})).into_response()
 }
 
 #[derive(Deserialize)]

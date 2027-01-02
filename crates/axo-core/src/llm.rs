@@ -198,6 +198,16 @@ struct PartialCall {
     arguments: String,
 }
 
+/// Message the agent loop reports when the user pressed stop.
+pub const CANCELLED: &str = "cancelled by the user";
+
+/// True when a stop was requested for this turn.
+pub fn cancelled(cancel: Option<&std::sync::atomic::AtomicBool>) -> bool {
+    cancel
+        .map(|flag| flag.load(std::sync::atomic::Ordering::Relaxed))
+        .unwrap_or(false)
+}
+
 /// Stream one chat completion. `on_delta` sees text, reasoning and tool-call
 /// fragments as they arrive so the UI can animate; the returned `Completion`
 /// carries the assembled result.
@@ -206,6 +216,7 @@ pub async fn stream_chat(
     endpoint: &Endpoint,
     request: &ChatRequest,
     on_delta: &mut (dyn FnMut(Delta) + Send),
+    cancel: Option<&std::sync::atomic::AtomicBool>,
 ) -> Result<Completion> {
     let body = request.body(&endpoint.model);
     let mut req = client.post(endpoint.chat_url()).json(&body);
@@ -228,6 +239,9 @@ pub async fn stream_chat(
     );
 
     loop {
+        if cancelled(cancel) {
+            return Err(anyhow!(CANCELLED));
+        }
         let chunk = match tokio::time::timeout(stall, stream.next()).await {
             Err(_) => return Err(anyhow!("stream stalled for {}s", stall.as_secs())),
             Ok(None) => break,

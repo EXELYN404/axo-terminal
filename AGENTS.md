@@ -16,7 +16,8 @@ crates/axo-core/   engine: agent loop, prompt, tools, store, memory, compaction
 crates/axo-web/    axum server + rust-embed assets (SSE streaming)
 crates/axo/        the `axo` binary (serve, chat, version)
 assets/tools/      Hermes tool JSON Schemas, verbatim — do not edit
-assets/web/        web UI: index.html, app.css, app.js, companion-avatar.css, mascot
+assets/web/        web UI: index.html, app.js, the plush art
+assets/web/muse/   Axo's stylesheets, copied; agent.css is the local layer
 scripts/dev/       extractors and the parity verifier
 docs/              parity audit and invariants
 ```

@@ -43,6 +43,8 @@ struct Cooldown {
 
 pub struct AxoLlm {
     client: reqwest::Client,
+    /// The full catalogue, kept so a pinned choice can be undone.
+    all: Vec<Endpoint>,
     entries: Vec<Endpoint>,
     byok: Option<Endpoint>,
     cursor: AtomicUsize,
@@ -88,6 +90,7 @@ impl AxoLlm {
 
         Ok(Self {
             client,
+            all: entries.clone(),
             entries,
             byok,
             cursor: AtomicUsize::new(0),
@@ -96,9 +99,32 @@ impl AxoLlm {
         })
     }
 
+    /// Restrict the next turns to one model, or `None` to rotate again.
+    /// The router's rotation is what makes a keyless install survive rate
+    /// limits, so the choice is a preference, not a lock: a pinned endpoint
+    /// that starts failing still reports its error instead of falling back.
+    pub fn pin(&mut self, model: Option<&str>) {
+        self.entries = match model {
+            Some(model) => self
+                .all
+                .iter()
+                .filter(|entry| entry.model == model)
+                .cloned()
+                .collect(),
+            None => self.all.clone(),
+        };
+        if self.entries.is_empty() {
+            self.entries = self.all.clone();
+        }
+        self.cursor.store(0, Ordering::Relaxed);
+        if let Ok(mut cooldowns) = self.cooldowns.lock() {
+            cooldowns.clear();
+        }
+    }
+
     pub fn catalogue(&self) -> Vec<String> {
         let mut names: Vec<String> = self
-            .entries
+            .all
             .iter()
             .map(|entry| format!("{}|{}", entry.model, entry.label))
             .collect();
@@ -138,6 +164,7 @@ impl AxoLlm {
         &self,
         request: &ChatRequest,
         on_delta: &mut (dyn FnMut(Delta) + Send),
+        cancel: Option<&std::sync::atomic::AtomicBool>,
     ) -> Result<(Completion, String)> {
         let mut order: Vec<&Endpoint> = Vec::new();
         if let Some(byok) = &self.byok {
@@ -155,7 +182,7 @@ impl AxoLlm {
                 errors.push(format!("{} cooling down ({})", endpoint.model, reason));
                 continue;
             }
-            match stream_chat(&self.client, endpoint, request, on_delta).await {
+            match stream_chat(&self.client, endpoint, request, on_delta, cancel).await {
                 Ok(completion) => {
                     self.cursor.store(start.wrapping_add(1) % self.entries.len().max(1), Ordering::Relaxed);
                     if let Ok(mut last) = self.last_model.lock() {
@@ -164,6 +191,11 @@ impl AxoLlm {
                     return Ok((completion, endpoint.model.clone()));
                 }
                 Err(error) => {
+                    // A user stop is not an endpoint failure: report it as-is
+                    // instead of cooling the model down and rotating.
+                    if crate::llm::cancelled(cancel) {
+                        return Err(anyhow!(crate::llm::CANCELLED));
+                    }
                     let message = error.to_string();
                     let cooldown = if message.contains("429") {
                         90
@@ -187,11 +219,44 @@ impl AxoLlm {
         let mut payload = vec![Message::system(instruction)];
         payload.extend(messages);
         let request = ChatRequest { messages: payload, tools: Vec::new(), temperature: 0.2, max_tokens: 900 };
-        let (completion, _) = self.complete(&request, &mut |_delta| {}).await?;
+        let (completion, _) = self.complete(&request, &mut |_delta| {}, None).await?;
         Ok(completion.content)
     }
 
     pub fn tool_schemas_are_ignored(&self) -> Value {
         Value::Null
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn router() -> AxoLlm {
+        AxoLlm::new(&Config::default()).expect("router")
+    }
+
+    #[test]
+    fn pin_narrows_the_rotation_and_auto_restores_it() {
+        let mut router = router();
+        let catalogue = router.catalogue();
+        assert!(catalogue.len() > 1, "catalogue should list several models");
+
+        let pinned = catalogue[1].split('|').next().unwrap().to_string();
+        router.pin(Some(&pinned));
+        assert_eq!(router.entries.len(), 1);
+        assert_eq!(router.entries[0].model, pinned);
+        assert_eq!(router.catalogue().len(), catalogue.len(), "catalogue stays complete");
+
+        router.pin(None);
+        assert_eq!(router.entries.len(), catalogue.len());
+    }
+
+    #[test]
+    fn pin_ignores_an_unknown_model() {
+        let mut router = router();
+        let before = router.entries.len();
+        router.pin(Some("does-not-exist"));
+        assert_eq!(router.entries.len(), before);
     }
 }

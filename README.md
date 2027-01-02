@@ -90,6 +90,32 @@ The catalogue is Hermes', unchanged: `terminal`, `read_file`, `write_file`,
 `skill_view`, `session_search`, `todo_list`. `assets/tools/*.json` holds the
 schemas verbatim; `crates/axo-core/src/tools.rs` holds the executors.
 
+## The web shell
+
+`axo serve` embeds one page. Its layout, components and motion are Axo's: the
+slide-over drawer with day-grouped history, the empty chat screen with the
+mascot, wordmark and prompt cards, the floating glass tab bar, the composer with
+the mode chip, and the panel pages. The stylesheets in `assets/web/muse/` are
+copied from Axo, so the shell is the same design system rather than a lookalike.
+
+Every capability of the engine has a tab:
+
+| Tab | Surface | Endpoint |
+| --- | --- | --- |
+| Chat | streamed turns, tool cards, stop | `POST /api/chat`, `POST /api/stop` |
+| Memori | `MEMORY.md` and `USER.md`, edited in place | `GET`/`PUT /api/memory` |
+| Skill | installed `SKILL.md` index and bodies | `GET /api/skills`, `/api/skills/{name}` |
+| Todo | the session's `todo_list` state | `GET /api/todos` |
+| Alat | tool catalogue, model choice, usage, context | `GET /api/tools`, `GET`/`POST /api/models` |
+
+Sessions live in the drawer: `GET /api/sessions`, `POST /api/sessions`,
+`POST /api/sessions/{id}/activate`, `DELETE /api/sessions/{id}`, and
+`GET /api/search?q=` searches the whole stored transcript.
+
+Composer modes (Chat, Dokumen, Riset, Koding, Slide, Tabel) append one
+instruction line to the message; they never change the tool schemas or the
+system prompt.
+
 ## The companion
 
 The mascot is Axo: the plush body from
