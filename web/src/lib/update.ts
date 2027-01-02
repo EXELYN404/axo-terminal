@@ -1,16 +1,16 @@
 /**
  * Self-update without leaving the app.
  *
- * The release workflow publishes `version.json` next to the APK, so this module
- * only has to compare two integers and hand the APK URL to the Android bridge,
- * which streams it and launches the installer. In a plain browser there is no
- * bridge, so the sheet offers the download link instead.
+ * The release workflow publishes `version.json` next to the APK. GitHub sends no
+ * CORS headers on release assets, so the engine proxies it at `/api/update` and
+ * this module only compares two integers and hands the APK URL to the Android
+ * bridge, which streams it and launches the installer. In a plain browser there
+ * is no bridge, so the sheet offers the download link instead.
  */
 
 /** Android builds roll into one prerelease, so this URL never moves. */
 export const VERSION_URL =
-  import.meta.env.VITE_AXO_VERSION_URL ??
-  "https://github.com/EXELYN404/axo-terminal/releases/download/android/version.json";
+  import.meta.env.VITE_AXO_VERSION_URL ?? "/api/update";
 
 export type ReleaseInfo = {
   versionName: string;
