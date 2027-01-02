@@ -1,4 +1,4 @@
-import { Download, ExternalLink, LayoutTemplate } from "lucide-react";
+import { Download, ExternalLink, FileCode2, LayoutTemplate } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Artifact } from "../../shared/types";
 import { api } from "../lib/api";
@@ -47,6 +47,52 @@ export function ArtifactScreenshotCard({ artifact }: { artifact: Artifact }) {
   const isPage = ext === "html" || ext === "htm";
   const showClientPreview = Boolean(artifact.clientRender) || (isBinary && !artifact.frame) || isMarkdown;
   const [canvasOpen, setCanvasOpen] = useState(false);
+
+  // Nothing to draw means no frame: a tall empty box pushes the rest of the
+  // conversation off the screen for no information.
+  const hasFrame = Boolean(artifact.frame) || isMarkdown || showClientPreview;
+
+  if (!hasFrame) {
+    return (
+      <div className="axo-artifact-file">
+        <span className="axo-artifact-file-icon">
+          <FileCode2 size={16} strokeWidth={1.9} />
+        </span>
+        <span className="axo-artifact-file-text">
+          <strong>{artifact.title}</strong>
+          {artifact.path && artifact.path !== artifact.title ? <small>{artifact.path}</small> : null}
+        </span>
+        <span className="axo-artifact-actions">
+          {isPage ? (
+            <button type="button" className="axo-artifact-open" onClick={() => setCanvasOpen(true)}>
+              <LayoutTemplate size={13} strokeWidth={1.9} />
+              Preview
+            </button>
+          ) : null}
+          <a
+            className="axo-icon-btn"
+            href={api.fileUrl(artifact.path)}
+            target="_blank"
+            rel="noreferrer noopener"
+            aria-label={`Open ${artifact.title}`}
+          >
+            <ExternalLink size={14} strokeWidth={1.8} />
+          </a>
+          <a
+            className="axo-icon-btn"
+            href={api.downloadFileUrl(artifact.path)}
+            download
+            aria-label={`Download ${artifact.title}`}
+          >
+            <Download size={14} strokeWidth={1.8} />
+          </a>
+        </span>
+        {canvasOpen && isPage ? (
+          <CanvasPanel path={artifact.path} title={artifact.title} onClose={() => setCanvasOpen(false)} />
+        ) : null}
+      </div>
+    );
+  }
 
   return (
     <div className="axo-artifact">

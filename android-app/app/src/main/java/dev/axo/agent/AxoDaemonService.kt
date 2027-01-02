@@ -29,6 +29,12 @@ class AxoDaemonService : Service() {
                 context.startService(intent)
             }
         }
+
+        /** Restart after the workspace moved, so the engine picks the new path. */
+        fun restart(context: Context) {
+            context.stopService(Intent(context, AxoDaemonService::class.java))
+            start(context)
+        }
     }
 
     private var process: Process? = null
@@ -61,7 +67,7 @@ class AxoDaemonService : Service() {
             return
         }
         val home = File(filesDir, "axo").apply { mkdirs() }
-        val workspace = File(filesDir, "workspace").apply { mkdirs() }
+        val workspace = AxoPrefs.workspace(this)
         val bin = File(filesDir, "bin").apply { mkdirs() }
         installShell(bin)
 
@@ -75,6 +81,9 @@ class AxoDaemonService : Service() {
         val builder = ProcessBuilder(command)
         builder.environment().apply {
             put("PATH", "${bin.absolutePath}:/system/bin:/system/xbin")
+            // The bundled proot is a native library so the loader gives it the
+            // right ABI directory; the engine copies it out before running it.
+            put("AXO_PROOT", File(applicationInfo.nativeLibraryDir, "libproot.so").absolutePath)
             put("HOME", home.absolutePath)
             put("TMPDIR", cacheDir.absolutePath)
             put("LANG", "en_US.UTF-8")

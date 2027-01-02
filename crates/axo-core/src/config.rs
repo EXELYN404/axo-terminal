@@ -25,6 +25,13 @@ pub struct Config {
     pub tool_timeout_secs: u64,
     /// Character budget for MEMORY.md and USER.md.
     pub memory_limit: usize,
+    /// Where `terminal` runs: the device shell (standard) or Alpine under
+    /// proot (isolated).
+    pub runtime_mode: crate::runtime::Mode,
+    /// Bundled proot, if the platform ships one.
+    pub proot: Option<PathBuf>,
+    /// Rootfs archive fetched when isolated mode is installed.
+    pub rootfs_url: String,
 }
 
 impl Default for Config {
@@ -66,6 +73,15 @@ impl Default for Config {
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(4000),
+            runtime_mode: std::env::var("AXO_RUNTIME_MODE")
+                .ok()
+                .and_then(|v| crate::runtime::Mode::parse(&v))
+                .unwrap_or(crate::runtime::Mode::Standard),
+            proot: std::env::var("AXO_PROOT").ok().filter(|v| !v.is_empty()).map(PathBuf::from),
+            rootfs_url: std::env::var("AXO_ROOTFS_URL")
+                .ok()
+                .filter(|v| !v.is_empty())
+                .unwrap_or_else(|| crate::runtime::DEFAULT_ROOTFS_URL.to_string()),
         }
     }
 }

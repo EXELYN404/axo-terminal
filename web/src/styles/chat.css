@@ -1,5 +1,6 @@
 /* Chat: the original open-muse bubbles, composer and floating tab capsule. */
 .axo-chat {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -575,21 +576,46 @@
   color: var(--danger);
 }
 
-.axo-tool-name {
-  flex: 1;
+.axo-tool-title {
+  flex-shrink: 0;
+  font-weight: 650;
+  color: var(--ink-strong);
+}
+
+/* The target is the useful part of the header: keep it, truncate it, never
+   let it push the status out of view. */
+.axo-tool-target {
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 600;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  color: var(--muted);
 }
 
-.axo-tool-state,
-.axo-tool-ms {
+.axo-tool-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   flex-shrink: 0;
   color: var(--muted);
   font-size: 11.5px;
-  font-weight: 500;
+  font-weight: 550;
+}
+
+.axo-tool[data-status="done"] .axo-tool-status {
+  color: var(--accent);
+}
+
+.axo-tool[data-status="failed"] .axo-tool-status {
+  color: var(--danger);
+}
+
+.axo-tool-ms {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .axo-tool-chevron {
@@ -603,15 +629,71 @@
 }
 
 .axo-tool-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   margin: 0;
-  padding: 8px 12px 10px;
+  padding: 8px 10px 10px;
   border-top: 1px solid var(--line-soft);
   color: var(--ink-soft);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
   line-height: 1.55;
+  overflow-x: auto;
+}
+
+.axo-tool-raw,
+.axo-tool-result {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--code-bg);
+  color: var(--ink-soft);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  max-height: 260px;
+  overflow: auto;
+}
+
+.axo-tool-result {
+  color: var(--muted);
+}
+
+/* Diff: one tinted row per sign, no per-line box-shadow (cheap on WebView). */
+.axo-diff {
+  margin: 0;
+  padding: 6px 0;
+  border-radius: 10px;
+  background: var(--code-bg);
+  overflow-x: auto;
+}
+
+.axo-diff-line {
+  display: block;
+  padding: 0 10px 0 4px;
+  white-space: pre;
+  color: var(--ink-soft);
+}
+
+.axo-diff-sign {
+  display: inline-block;
+  width: 14px;
+  color: var(--muted);
+}
+
+.axo-diff-line[data-sign="+"] {
+  background: color-mix(in srgb, var(--ok, #22c55e) 14%, transparent);
+  color: var(--ink-strong);
+}
+
+.axo-diff-line[data-sign="-"] {
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+  color: var(--ink-strong);
+}
+
+.axo-diff-line[data-sign="@"] {
+  color: var(--accent);
+  opacity: 0.85;
 }
 
 /* ---- Approval card: soft surface, monochrome primary action ---- */
@@ -737,7 +819,7 @@
 .axo-artifact {
   display: block;
   width: 100%;
-  max-width: 94%;
+  max-width: 100%;
   overflow: hidden;
   border-radius: 20px;
   background: var(--card-bg);
@@ -798,6 +880,152 @@
   justify-self: stretch;
   padding: 12px;
   background: var(--surface-2);
+}
+
+/* No preview to draw: a single row, not an empty frame. */
+.axo-artifact-file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 100%;
+  padding: 9px 10px 9px 12px;
+  border-radius: 16px;
+  background: var(--card-bg);
+  box-shadow: var(--card-shadow);
+  color: var(--ink);
+}
+
+.axo-artifact-file-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  border-radius: 9px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.axo-artifact-file-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 auto;
+  line-height: 1.25;
+}
+
+.axo-artifact-file-text strong {
+  font-size: 13px;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.axo-artifact-file-text small {
+  color: var(--muted);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.axo-artifact-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--ink-soft);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+/* The reply footer: one small labelled chip, aligned with the bubble edge. */
+.chat-jump {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--axo-dock-h, 92px) + 78px);
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 12px 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card-bg);
+  box-shadow: var(--card-shadow);
+  color: var(--ink-soft);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  z-index: 4;
+  animation: chat-jump-in 180ms ease-out;
+}
+
+@keyframes chat-jump-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 6px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+.composer-hint {
+  display: none;
+  margin-right: 8px;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+@media (min-width: 900px) {
+  .composer-hint {
+    display: inline;
+  }
+}
+
+.axo-msg-foot {
+  display: flex;
+  justify-content: flex-end;
+  width: 100%;
+  max-width: 100%;
+  margin-top: 2px;
+}
+
+.axo-msg-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  opacity: 0.75;
+  transition: opacity 140ms ease-out, color 140ms ease-out;
+}
+
+.axo-msg-chip:hover,
+.axo-msg-chip:focus-visible {
+  opacity: 1;
+  color: var(--ink-soft);
 }
 
 .axo-artifact-pending {
@@ -953,14 +1181,16 @@
   margin-bottom: calc(72px + var(--tab-bottom));
 }
 
+/* Two rows: the field takes the full width on top, the chips and the send
+   button sit under it. A single row squeezed the text between two chips. */
 .chat-composer {
   position: relative;
   display: flex;
-  align-items: flex-end;
-  gap: 2px;
+  flex-direction: column;
+  gap: 6px;
   min-height: 44px;
-  padding: 5px;
-  border-radius: 25px;
+  padding: 8px 8px 7px;
+  border-radius: 22px;
   border: 1px solid var(--glass-border);
   background: var(--surface-glass);
   box-shadow:
@@ -971,21 +1201,34 @@
 }
 
 .chat-composer textarea {
-  flex: 1;
+  width: 100%;
+  flex: 0 0 auto;
   min-width: 0;
   background: transparent;
   border: 0;
   border-radius: 0;
-  padding: 4px 6px 5px;
+  padding: 2px 6px 0;
   resize: none;
   font: inherit;
   font-size: 16px;
   line-height: 23px;
-  height: 32px;
+  min-height: 28px;
   text-align: left;
   max-height: 126px;
   outline: none;
   color: var(--ink);
+}
+
+.composer-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.composer-spacer {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .chat-composer textarea::placeholder {
@@ -1172,12 +1415,11 @@
   justify-content: center;
   flex: 1 1 0;
   height: 54px;
-  margin: 0 -4.125px;
   border: 0;
   border-radius: 27px;
   background: transparent;
   color: var(--ink);
-  transition: background-color 200ms ease-out, transform 120ms ease-out;
+  transition: transform 120ms ease-out;
 }
 
 .glass-tab-bar button:active {
@@ -1191,13 +1433,24 @@
 .tab-selection {
   position: absolute;
   top: 4px;
-  left: calc(4px + var(--tab-index, 0) * (100% - 16.25px) / 5);
-  width: calc((100% + 25px) / 5);
+  left: 0;
+  width: var(--pill-w, 0px);
   height: 54px;
   border-radius: 27px;
   background: var(--selection-bg);
-  transition: left 420ms cubic-bezier(0.34, 1.3, 0.64, 1);
+  /* Compositor-only animation: no layout on every tab change. */
+  transform: translate3d(var(--pill-x, 0px), 0, 0);
+  transition:
+    transform 380ms cubic-bezier(0.34, 1.2, 0.64, 1),
+    width 380ms cubic-bezier(0.34, 1.2, 0.64, 1),
+    opacity 140ms linear;
+  will-change: transform;
+  opacity: 1;
   pointer-events: none;
+}
+
+.tab-selection[data-ready="false"] {
+  opacity: 0;
 }
 
 /* Council: three specialist drafts behind one audited reply. */

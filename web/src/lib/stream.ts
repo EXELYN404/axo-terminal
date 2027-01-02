@@ -56,3 +56,48 @@ function parseBlock(raw: string): StreamEvent | null {
   if (!data.length) return null;
   return { event, data: data.join("\n") };
 }
+
+/**
+ * Coalesce text updates into ~30 fps paints.
+ *
+ * A long answer arrives as hundreds of tiny deltas; re-rendering the bubble for
+ * each one is what makes a 2 GB phone stutter while it streams. The text itself
+ * is still accumulated on every chunk — only the paint is throttled.
+ */
+export function createPaintBatcher(
+  paint: (text: string) => void,
+  intervalMs = 33,
+): { push: (text: string) => void; flush: () => void; stop: () => void } {
+  let pending: string | null = null;
+  let timer: number | null = null;
+
+  const run = () => {
+    timer = null;
+    if (pending === null) return;
+    const text = pending;
+    pending = null;
+    paint(text);
+  };
+
+  return {
+    push(text: string) {
+      pending = text;
+      if (timer !== null) return;
+      timer = window.setTimeout(run, intervalMs);
+    },
+    flush() {
+      if (timer !== null) {
+        window.clearTimeout(timer);
+        timer = null;
+      }
+      run();
+    },
+    stop() {
+      if (timer !== null) {
+        window.clearTimeout(timer);
+        timer = null;
+      }
+      pending = null;
+    },
+  };
+}

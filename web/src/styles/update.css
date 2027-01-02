@@ -1,0 +1,200 @@
+/* Update prompt: a glass sheet that belongs to the app, not to the system. */
+.axo-sheet-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: var(--scrim);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  animation: axo-sheet-fade 180ms ease-out;
+}
+
+.axo-update-sheet {
+  position: relative;
+  width: min(560px, 100%);
+  max-height: 88vh;
+  overflow-y: auto;
+  padding: 10px 20px 22px;
+  border-radius: 26px 26px 0 0;
+  background: var(--popover-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--popover-shadow);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  animation: axo-sheet-rise 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (min-width: 720px) {
+  .axo-sheet-scrim {
+    align-items: center;
+    padding: 24px;
+  }
+
+  .axo-update-sheet {
+    border-radius: 24px;
+  }
+}
+
+.axo-sheet-grip {
+  width: 44px;
+  height: 4px;
+  margin: 2px auto 14px;
+  border-radius: 999px;
+  background: var(--line);
+  opacity: 0.7;
+}
+
+.axo-sheet-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+.axo-update-head h2 {
+  margin: 8px 0 4px;
+  font-size: 19px;
+  letter-spacing: -0.01em;
+  color: var(--ink-strong);
+}
+
+.axo-update-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.axo-update-meta {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.axo-update-changelog {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 14px 0 16px;
+  padding: 13px 14px;
+  border-radius: 16px;
+  background: var(--surface-2);
+}
+
+.axo-update-changelog p {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.axo-update-changelog svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--accent);
+}
+
+.axo-update-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-bottom: 14px;
+}
+
+.axo-update-bar {
+  height: 7px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.axo-update-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent-fill);
+  transition: width 220ms ease-out;
+}
+
+.axo-update-percent {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.axo-update-hint {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.axo-update-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+}
+
+.axo-update-actions .hx-btn {
+  min-height: 40px;
+}
+
+.axo-update-actions .hx-btn.primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.axo-spin {
+  animation: axo-spin 900ms linear infinite;
+}
+
+@keyframes axo-sheet-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes axo-sheet-rise {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+}
+
+@keyframes axo-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .axo-sheet-scrim,
+  .axo-update-sheet,
+  .axo-spin,
+  .axo-update-bar span {
+    animation: none;
+    transition: none;
+  }
+}

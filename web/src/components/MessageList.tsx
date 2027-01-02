@@ -56,6 +56,8 @@ function convertAxoMessage(message: ChatMessage): ThreadMessageLike {
       detail: tool.detail ?? "",
       ms: tool.ms ?? null,
       state: tool.status,
+      args: tool.args ?? null,
+      result: tool.result ?? null,
     };
     content.push({
       type: "tool-call",
@@ -131,22 +133,25 @@ function AxoAssistantMessage({ onDecide }: { onDecide: (id: string, approve: boo
         </p>
       ) : null}
       {axo?.content ? (
-        <button
-          type="button"
-          className="axo-icon-btn"
-          aria-label="Export reply"
-          onClick={() => {
-            const blob = new Blob([axo.content], { type: "text/markdown" });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement("a");
-            a.href = url;
-            a.download = `axo-reply-${Date.now()}.md`;
-            a.click();
-            URL.revokeObjectURL(url);
-          }}
-        >
-          <Download size={13} strokeWidth={1.9} />
-        </button>
+        <div className="axo-msg-foot">
+          <button
+            type="button"
+            className="axo-msg-chip"
+            aria-label="Export reply as Markdown"
+            onClick={() => {
+              const blob = new Blob([axo.content], { type: "text/markdown" });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement("a");
+              a.href = url;
+              a.download = `axo-reply-${Date.now()}.md`;
+              a.click();
+              URL.revokeObjectURL(url);
+            }}
+          >
+            <Download size={12} strokeWidth={1.9} />
+            <span>Export</span>
+          </button>
+        </div>
       ) : null}
     </article>
   );

@@ -416,6 +416,10 @@ async fn chat(State(state): State<AppState>, headers: HeaderMap, Json(body): Jso
                             "id": format!("{name}-{call}"),
                             "name": name,
                             "status": if running { "running" } else { "done" },
+                            // Arguments arrive with the call, the result with the
+                            // second report; the card keeps both.
+                            "args": event.arguments,
+                            "result": if running { Value::Null } else { json!(event.detail) },
                             "detail": event.detail,
                             "ms": ms,
                         }),

@@ -1,74 +1,198 @@
-# AXO AGENT
+<p align="center">
+  <img src="assets/axo-mascot-96.png" width="96" alt="Axo, the AXO AGENT mascot">
+</p>
 
-An agent that runs in your terminal and your browser. One static Rust binary, no
-Python at runtime, no Node build step, no asset directory.
+<h1 align="center">AXO AGENT</h1>
 
-AXO AGENT is built on the architecture of
-[NousResearch/hermes-agent](https://github.com/NousResearch/hermes-agent): the same
-tool JSON Schemas, the same system-prompt text, the same memory stores and the same
-agent loop, re-implemented in Rust so it fits a 2 GB Android phone or a 2.7 GB
-Chromebook running for days.
+<p align="center">
+  <strong>A local-first autonomous agent that fits in your pocket.</strong><br>
+  One static Rust binary, no Python at runtime, no account, no server in the loop.
+</p>
+
+<p align="center">
+  <a href="https://github.com/EXELYN404/axo-terminal/releases/tag/android"><img alt="Android release" src="https://img.shields.io/badge/Android%20APK-0.1.5-FFB6C1?style=flat-square"></a>
+  <a href="https://github.com/EXELYN404/axo-terminal/actions/workflows/build-apk.yml"><img alt="Build status" src="https://github.com/EXELYN404/axo-terminal/actions/workflows/build-apk.yml/badge.svg?branch=main"></a>
+  <img alt="Platforms" src="https://img.shields.io/badge/platform-Android%20%7C%20ChromeOS%20%7C%20Linux-1f6feb?style=flat-square">
+  <img alt="Engine" src="https://img.shields.io/badge/engine-Rust%20static%20binary-111827?style=flat-square">
+  <a href="https://github.com/EXELYN404/axo-terminal/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/EXELYN404/axo-terminal/total?style=flat-square&label=downloads"></a>
+  <img alt="License" src="https://img.shields.io/badge/license-MIT-2ea44f?style=flat-square">
+</p>
+
+<p align="center">
+  <a href="https://github.com/EXELYN404/axo-terminal/releases/download/android/axo-terminal-0.1.5.apk"><strong>Download the APK</strong></a>
+  &nbsp;·&nbsp;
+  <a href="docs/INVARIANTS.md">Invariants</a>
+  &nbsp;·&nbsp;
+  <a href="docs/HERMES-PARITY.md">Engine parity</a>
+</p>
+
+---
+
+## Overview
+
+AXO AGENT is an autonomous agent that runs entirely on the device it is installed
+on. The engine is a single statically linked Rust binary: the agent loop, the tool
+executors, the SQLite session and memory store, the HTTP client and the web server
+are all compiled into it, with the chat interface embedded through `rust-embed`.
+There is no Python interpreter, no Node process, and no asset directory to keep in
+sync.
+
+It is built for hardware that other agents ignore — a 2 GB Android phone, a 2.7 GB
+Chromebook — and for the workload that hardware actually sees: an agent that stays
+resident for days, keeps its history, and does not grow.
+
+| Measured | Value |
+| --- | --- |
+| Engine RSS, idle | 7.1 MB |
+| Engine RSS, serving the UI | 7.5 MB |
+| Engine RSS after 300 requests | 7.5 MB (flat) |
+| Engine binary, x86_64 release | 14.0 MB, of which 9.4 MB is the embedded UI |
+| Android APK, arm64-v8a | 8.6 MB |
+| Tests | 46, `cargo test --workspace` |
+
+Numbers come from `--release` builds with `opt-level = "z"`, `lto = true`,
+`codegen-units = 1`, `strip = true` and `panic = "abort"`.
+
+## Screenshots
+
+| Chat | Action cards and tool log |
+| --- | --- |
+| ![Chat](docs/screenshots/chat.png) | ![Thread](docs/screenshots/thread.png) |
+| **Split artifact preview** | **Syntax-highlighted code** |
+| ![Split preview](docs/screenshots/split-preview.png) | ![Code block](docs/screenshots/code-block.png) |
+| **On a phone** | **Runtime and settings** |
+| ![Mobile](docs/screenshots/mobile.png) | ![Runtime](docs/screenshots/runtime.png) |
+
+## Capabilities
+
+### Zero-setup inference engine (AxoLLM)
+
+The engine ships with a keyless OpenAI-compatible router that rotates across a
+catalogue of free endpoints, so a fresh install answers its first message without
+configuration. Bring your own key and the router steps aside: `AXO_API_KEY` and
+`AXO_BASE_URL` take priority over the free catalogue, and a model can be pinned
+with `AXO_MODEL`. A failing endpoint falls through to the next candidate instead
+of ending the turn.
+
+### Autonomous multi-step execution
+
+Fifteen tools, unchanged from the Hermes schema set: `terminal`, `read_file`,
+`write_file`, `patch`, `search_files`, `web_search`, `web_extract`, `memory`,
+`skills_list`, `skill_view`, `skill_manage`, `session_search`, `todo_list`,
+`delegate_task`, `cronjob_manage`. The loop keeps calling tools until the task is
+finished or `AXO_MAX_ITERATIONS` (default 40) is reached.
+
+- **Parallel sub-agents** — `delegate_task` hands a scoped job to a child agent
+  that runs its own tool loop and reports back, so independent branches of a task
+  do not serialize.
+- **Self-managed skills** — `skill_manage` writes `SKILL.md` files into
+  `AXO_HOME/skills/`, which the prompt index and the Skills tab read back.
+- **Scheduling** — `cronjob_manage` registers background turns in their own
+  sessions, visible in the Cron tab.
+- **Memory** — `MEMORY.md` and `USER.md` are injected into every turn, edited by
+  the `memory` tool, and budgeted by `AXO_MEMORY_LIMIT`.
+- **Context compaction** — history is summarised when the prompt passes
+  `AXO_CONTEXT_WINDOW` (default 128000 tokens), so a long session does not
+  silently lose its thread.
+
+### Dual-mode local sandbox
+
+The `terminal` tool runs in one of two sandboxes, chosen in Settings and
+remembered across restarts.
+
+| | Standard | Isolated Linux |
+| --- | --- | --- |
+| Shell | device shell inside the workspace | Alpine under proot |
+| Workspace | jailed to the workspace directory | mounted at `/workspace` |
+| Setup | none | rootfs downloaded on demand (~7.4 MB, progress in Settings) |
+| Available | the device's own utilities | `apk`, `python3`, `node`, and anything else Alpine packages |
+
+Isolated mode is a real Linux userland: `apk add python3 nodejs` works, and the
+agent installs what a task needs without touching the host. The APK carries
+`libproot.so` and `libtalloc.so`; the desktop build uses the system proot and
+detects whether it understands `--link2symlink` before passing it.
+
+### Federated keyless web search and content reader
+
+`web_search` queries a pool of backends — SearXNG instances, DuckDuckGo, Wikipedia,
+GitHub and Stack Exchange — and merges the answers, so a rate limit on one source
+degrades the result instead of failing the turn. No API key is involved.
+`web_extract` reads the pages it finds and returns the text.
+
+### Live artifact preview and in-app updates
+
+Files the agent writes appear in a split preview beside the thread: HTML renders in
+a sandboxed frame, Markdown and images render directly, and every artifact can be
+opened full-screen or exported.
+
+The app updates itself. `version.json` is published next to the APK on every build;
+the shell compares `versionCode` with the installed build, shows the changelog, and
+streams the APK through `UpdateManager` into the package installer. No browser, no
+uninstall, no sideload dance — the rolling release is signed with one key kept in
+repository secrets.
+
+### Messaging gateways
+
+The engine answers from Telegram and WhatsApp as well as from the app, with a
+webhook endpoint for the Meta Cloud API and a long-poll worker for Telegram. A task
+started from a phone continues on the device, 24/7, because the engine is the same
+process in both cases.
+
+## Installation
+
+### Android (arm64, Android 8.0+)
+
+1. Download [`axo-terminal-0.1.5.apk`](https://github.com/EXELYN404/axo-terminal/releases/download/android/axo-terminal-0.1.5.apk).
+2. Open it and allow installs from this source when Android asks.
+3. Launch **AXO AGENT**; the engine starts on `127.0.0.1:8787` and the interface
+   opens in a WebView.
+
+Later versions install over the top through the in-app updater. The published
+`version.json` carries the version code, size and SHA-256 of the current build:
 
 ```
-$ axo serve --bind 0.0.0.0:8080 --token "$(openssl rand -hex 12)"
-AXO AGENT web ready on http://0.0.0.0:8080
+https://github.com/EXELYN404/axo-terminal/releases/download/android/version.json
 ```
 
-## What it is
+### Chromebook and Linux
 
-| Piece | Detail |
-| --- | --- |
-| Engine | `crates/axo-core` — agent loop, prompt assembly, tool executors, SQLite store, compaction |
-| Web | `crates/axo-web` — axum + rust-embed, SSE streaming, the Axo companion avatar |
-| Binary | `crates/axo` — `axo serve`, `axo chat`, `axo --version` |
-| Model | AxoLLM: a keyless OpenAI-compatible router over free endpoints, with BYOK on top |
-
-Measured on this machine (`--release`, `strip`, `lto`, `opt-level="z"`):
-
-| Metric | Value |
-| --- | --- |
-| Binary | 4.9 MB |
-| RSS at rest | 6.0 MB |
-| RSS after a tool-calling turn | 7.9 MB |
-| Tests | `cargo test` — 17 engine tests, all green |
-| Hermes parity | 12/12 tool schemas and 7/7 prompt blocks byte-identical (`scripts/dev/verify-hermes-parity.py`) |
-
-## Build
+Build the engine, then serve it:
 
 ```bash
-cargo build --release          # x86_64-unknown-linux-gnu (Chromebook, server)
+git clone https://github.com/EXELYN404/axo-terminal.git
+cd axo-terminal
+
+cargo build --release -p axo          # x86_64-unknown-linux-gnu
+./target/release/axo serve --bind 127.0.0.1:8080
 ```
 
-Android / Termux (aarch64):
+For Termux on Android, or any aarch64 Linux:
 
 ```bash
 rustup target add aarch64-linux-android
-cargo build --release --target aarch64-linux-android
+cargo build --release --target aarch64-linux-android -p axo
 ```
 
-`rusqlite` is compiled with `bundled` SQLite and `reqwest` uses rustls, so the
-result needs no system libraries beyond libc.
-
-## Run
+`rusqlite` is built with `bundled` SQLite and `reqwest` uses rustls, so the binary
+needs nothing beyond libc. Terminal-only use:
 
 ```bash
-axo serve --bind 127.0.0.1:8080                 # web chat
-axo chat                                        # terminal chat
+axo chat
 axo chat --session kerja --tools terminal,read_file
 ```
+
+### Configuration
 
 State lives in `AXO_HOME` (default `~/.axo`):
 
 ```
 ~/.axo/
-├── sessions.db     # sessions + messages + kv (SQLite, WAL)
+├── sessions.db     # sessions, messages, kv (SQLite, WAL)
 ├── MEMORY.md       # agent notes, injected into every turn
 ├── USER.md         # user profile, injected into every turn
-├── SOUL.md         # optional custom identity (replaces the default identity line)
+├── SOUL.md         # optional identity override
 └── skills/         # <category>/<name>/SKILL.md, indexed in the prompt
 ```
-
-### Environment
 
 | Variable | Meaning |
 | --- | --- |
@@ -81,66 +205,52 @@ State lives in `AXO_HOME` (default `~/.axo`):
 | `AXO_MAX_ITERATIONS` | tool-call rounds per turn (default 40) |
 | `AXO_TOOL_TIMEOUT_SECS` | per-tool wall clock (default 600) |
 | `AXO_TOKEN` | bearer token for the web server |
-| `AXO_MEMORY_LIMIT` | character budget for MEMORY.md/USER.md (default 4000) |
+| `AXO_MEMORY_LIMIT` | character budget for `MEMORY.md`/`USER.md` (default 4000) |
+| `AXO_RUNTIME_MODE` | `standard` (device shell) or `isolated` (Alpine under proot) |
+| `AXO_PROOT` | path to the proot binary; the APK ships one as `libproot.so` |
+| `AXO_ROOTFS_URL` | rootfs archive used by the Isolated Linux install |
 
-## Tools
+## Footprint
 
-The catalogue is Hermes', unchanged: `terminal`, `read_file`, `write_file`,
-`patch`, `search_files`, `web_search`, `web_extract`, `memory`, `skills_list`,
-`skill_view`, `session_search`, `todo_list`. `assets/tools/*.json` holds the
-schemas verbatim; `crates/axo-core/src/tools.rs` holds the executors.
+Measured from this repository's release build; the Android column is the arm64
+payload inside the APK.
 
-## The web shell
-
-`axo serve` serves Axo's own frontend, unchanged. `web/` is the upstream
-Axo Muse app (React + Vite + TypeScript, `package.json` name `axo`), copied
-verbatim; the only edits are display strings that carry the product name
-(`AXO AGENT`) and the mode hints in `web/src/lib/modes.ts`. The layout,
-components, stylesheets, mascot, gestures and page structure are upstream's,
-so the shell looks and moves like Axo because it is Axo's code.
-
-```
-web/src/            upstream UI: pages, components, lib, shared types
-web/public/         mascot art, icons, manifest
-web/dist/           `npm run build` output, embedded by rust-embed
-crates/axo-web/src/lib.rs    static serving + auth (cookie `axo_token`)
-crates/axo-web/src/muse.rs   the Muse API contract, answered by axo-core
-```
-
-The shell keeps Axo's look but carries Hermes' surfaces. `muse.rs` still answers
-the chat stream and the account gate; everything else comes from the engine:
-
-| Tab | Endpoint | Engine |
+| | Android (arm64) | Chromebook / Linux (x86_64) |
 | --- | --- | --- |
-| Chat | `POST /v1/chat` | `Agent::run_turn` — `meta`, `delta`, `tool`, `error` SSE frames |
-| Skills | `GET`/`POST /api/skills`, `PUT`/`DELETE /api/skills/{name}`, `POST /api/skills/install` | `AXO_HOME/skills/*/SKILL.md`, the files `skills_list` and `skill_view` read |
-| Memory | `GET`/`PUT /api/memory/file?target=memory\|user` | `MEMORY.md` and `USER.md`, byte budget enforced |
-| Workspace | `GET /api/workspace`, `/api/workspace/file`, `POST /api/terminal/exec` | the workspace tree and `sh -lc`, path-checked |
-| Cron | `GET`/`POST /api/cron`, `PATCH`, `DELETE`, `POST /api/cron/{id}/run` | background turns in their own session |
-| Settings | `GET`/`POST /api/engine`, `GET /api/tools` | provider choice (AxoLLM or BYOK), model pin, toolset catalogue |
+| Engine | `libaxo.so` 13.4 MB | `axo` 14.0 MB |
+| Sandbox helper | proot 0.3 MB + toybox 0.9 MB | system proot, none bundled |
+| Install package | APK 8.6 MB | single tarball |
+| Engine RSS, idle | 7.1 MB | 7.1 MB |
+| Engine RSS, UI open | 7.5 MB | 7.5 MB |
+| Runtime dependencies | none (static, libc only) | none (static, libc only) |
+| Minimum device | 2 GB RAM, Android 8.0 | 2.7 GB RAM ChromeOS, any glibc Linux |
 
-The composer carries two chips instead of a mode picker: the provider and model
-answering right now, and the number of loaded toolsets. Tapping either lists the
-real catalogue. Nothing else in the field changed.
+The chat interface runs in the platform WebView, which the device already keeps in
+memory; the agent itself adds the figures above.
 
-Muse's own extras are gone: the subscription pill, the voice-call button and its
-ringtone stack, the plan and updater cards, and the goals, projects and browser
-tabs. Their routes were removed from `muse.rs`; the account gate, the chat
-stream, the terminal panel and the mascot stay.
+## Architecture
 
-## The mascot
+```
+crates/axo-core     agent loop, prompt assembly, tool executors, SQLite store,
+                    compaction, memory, AxoLLM router, sandbox runtime
+crates/axo-web      axum server, rust-embed asset serving, SSE streaming,
+                    Muse API contract, messaging gateways
+crates/axo          the CLI: axo serve, axo chat, axo --version
+web/                React + Vite chat shell, built into web/dist and embedded
+android-app/        Android shell: WebView, foreground service, updater
+assets/tools/       the fifteen tool JSON schemas, verbatim
+```
 
-The mascot is Axo's, taken from the upstream app (`web/public/`): the plush
-body, the CSS face and the header avatar. The TUI banner is the same character
-drawn in Unicode blocks. `assets/axo-mascot.png` and `assets/axo-favicon.png`
-keep the source art the README and the icons were made from.
+The stream is Server-Sent Events (`meta`, `delta`, `tool`, `error`), the store is
+SQLite in WAL mode with lazy history loading, and every long-lived task is owned by
+the request that started it, so a closed tab releases its buffers.
 
 ## Documentation
 
-- [`docs/HERMES-PARITY.md`](docs/HERMES-PARITY.md) — what was ported from Hermes, where it came from, and what is deliberately not here yet
 - [`docs/INVARIANTS.md`](docs/INVARIANTS.md) — the rules that keep the agent's intelligence intact
+- [`docs/HERMES-PARITY.md`](docs/HERMES-PARITY.md) — what was ported from Hermes, and what is deliberately not here
 - [`AGENTS.md`](AGENTS.md) — how to work in this repository
 
-## Licence
+## License
 
 MIT.
