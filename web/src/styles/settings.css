@@ -1,0 +1,881 @@
+/* Settings in the original open-muse grouped-surface style. */
+.axo-settings {
+  padding-bottom: 44px;
+}
+
+.axo-section {
+  margin-bottom: 22px;
+}
+
+.axo-settings-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 20px;
+  background: var(--card-bg);
+  box-shadow: var(--card-shadow);
+}
+
+.axo-segmented {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+
+.axo-segmented button {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13.5px;
+  font-weight: 550;
+  transition: background-color 140ms ease-out, color 140ms ease-out;
+}
+
+.axo-segmented button[data-active="true"] {
+  background: var(--segment-active);
+  color: var(--ink);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 10%);
+}
+
+.axo-settings-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.axo-engine-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.axo-engine-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 14px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--card-bg);
+  box-shadow: var(--card-shadow);
+  color: var(--ink);
+  text-align: left;
+  transition: transform 120ms ease-out, box-shadow 160ms ease-out;
+}
+
+.axo-engine-card:active {
+  transform: scale(0.985);
+}
+
+.axo-engine-card[data-active="true"] {
+  background: color-mix(in srgb, var(--accent) 9%, var(--card-bg));
+}
+
+.axo-engine-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.axo-engine-card strong {
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.axo-engine-card small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.axo-engine-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: auto;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.axo-quota-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.axo-quota-head span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.axo-quota-head strong {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.axo-quota-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.axo-quota-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent-fill);
+}
+
+.axo-quota-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.axo-strategy-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.axo-provider-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.axo-provider-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+}
+
+.axo-provider-list li + li {
+  border-top: 1px solid var(--line-soft);
+}
+
+.axo-provider-dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.axo-provider-dot[data-status="ready"] {
+  background: var(--accent);
+}
+
+.axo-provider-dot[data-status="cooling"] {
+  background: #b98900;
+}
+
+.axo-provider-list li > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.axo-provider-list strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.axo-provider-list small {
+  display: block;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.axo-provider-state {
+  color: var(--muted);
+  font-size: 11.5px;
+  text-transform: capitalize;
+}
+
+.axo-key-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 4px 4px 12px;
+  border-radius: 18px;
+  background: var(--surface-2);
+}
+
+.axo-key-form-icon {
+  display: inline-flex;
+  color: var(--muted);
+}
+
+.axo-key-form select {
+  max-width: 108px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font-size: 12.5px;
+}
+
+.axo-key-form select option {
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.axo-key-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.axo-key-form input::placeholder {
+  color: var(--muted);
+}
+
+.axo-key-form .axo-send {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #cbe5ff;
+  color: #111112;
+}
+
+:root[data-theme="dark"] .axo-key-form .axo-send {
+  background: #0b4f8a;
+  color: #ffffff;
+}
+
+.axo-key-form .axo-send:disabled {
+  opacity: 0.45;
+}
+
+.axo-key-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.axo-key-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.axo-key-list strong {
+  color: var(--ink);
+  text-transform: capitalize;
+}
+
+.axo-key-list li > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.axo-settings-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 14px 16px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--card-bg);
+  box-shadow: var(--card-shadow);
+  color: var(--ink);
+  text-align: left;
+}
+
+.axo-settings-link strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.axo-settings-link small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.axo-settings-link > svg {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.axo-update {
+  display: inline-block;
+  margin: 8px 4px 0;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.axo-backup-import {
+  cursor: pointer;
+}
+
+.axo-backup-import input[type="file"] {
+  display: none;
+}
+
+.axo-settings-error {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+@media (max-width: 380px) {
+  .axo-engine-choices {
+    grid-template-columns: 1fr;
+  }
+}
+
+.axo-ringtones {
+  display: grid;
+  gap: 4px;
+  padding: 6px 0 2px;
+}
+
+.axo-ringtone {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 11px;
+}
+
+.axo-ringtone[data-active="true"] {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 26%, transparent);
+}
+
+.axo-ringtone-play {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.axo-ringtone-name {
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  text-align: left;
+  cursor: pointer;
+}
+
+.axo-ringtone-lic {
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  color: color-mix(in srgb, var(--ink) 46%, transparent);
+  white-space: nowrap;
+}
+
+.axo-segmented-3 {
+  margin-top: 8px;
+}
+
+.axo-segmented-3 button {
+  font-size: 12.5px;
+}
+
+/* Memory vault */
+.axo-memory {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.axo-memory-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  border: 1px solid var(--line-soft);
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.axo-memory-search input,
+.axo-memory-add input,
+.axo-memory-edit {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+  outline: none;
+}
+
+.axo-memory-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.axo-memory-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 2px;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 13px;
+}
+
+.axo-memory-row:last-child {
+  border-bottom: 0;
+}
+
+.axo-memory-kind {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.axo-memory-body {
+  flex: 1;
+  color: var(--ink);
+  line-height: 1.45;
+}
+
+.axo-memory-edit {
+  padding: 6px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.axo-memory-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.axo-memory-add input {
+  flex: 1 1 150px;
+}
+
+.axo-memory-add select {
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line-soft);
+  background: var(--surface);
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+
+.axo-memory-add input {
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line-soft);
+  background: var(--surface);
+}
+
+.axo-memory-add-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--glass-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Voice options read as quiet switches, not as the browser's blue checkbox. */
+.axo-voice-switches {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.axo-voice-switches label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.axo-voice-switches input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: 0 0 auto;
+  position: relative;
+  width: 34px;
+  height: 20px;
+  margin: 0;
+  border-radius: 999px;
+  border: 1px solid var(--line-soft);
+  background: var(--line-soft);
+  transition: background 160ms ease, border-color 160ms ease;
+  cursor: pointer;
+}
+
+.axo-voice-switches input[type="checkbox"]::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 28%);
+  transition: transform 160ms ease;
+}
+
+.axo-voice-switches input[type="checkbox"]:checked {
+  background: var(--accent-fill);
+  border-color: rgb(56 189 248 / 55%);
+}
+
+.axo-voice-switches input[type="checkbox"]:checked::after {
+  transform: translateX(14px);
+}
+
+/* ---- Custom select (replaces native <select> in Settings and Memory) ---- */
+.axo-select {
+  position: relative;
+  min-width: 0;
+}
+
+.axo-select-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 550;
+  text-align: left;
+  white-space: nowrap;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.axo-select-btn:hover {
+  border-color: color-mix(in srgb, var(--accent) 38%, transparent);
+}
+
+.axo-select-btn > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.axo-select-btn > svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+.axo-select-menu {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 6px);
+  z-index: 60;
+  min-width: 100%;
+  width: max-content;
+  max-width: min(260px, 78vw);
+  max-height: 260px;
+  overflow: auto;
+  margin: 0;
+  padding: 5px;
+  list-style: none;
+  border: 1px solid var(--glass-border);
+  border-radius: 15px;
+  background: var(--popover-bg);
+  -webkit-backdrop-filter: blur(26px) saturate(1.6);
+  backdrop-filter: blur(26px) saturate(1.6);
+  box-shadow:
+    inset 0 0 0 1px var(--glass-inset),
+    var(--popover-shadow);
+  animation: axo-sheet-fade 140ms ease-out;
+}
+
+.axo-select-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.axo-select-menu button:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.axo-select-menu button[data-active="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.axo-key-form .axo-key-select {
+  flex: 0 0 auto;
+  width: 118px;
+}
+
+.axo-key-form .axo-key-select .axo-select-btn {
+  border: 0;
+  background: transparent;
+  padding: 0 2px;
+}
+
+.axo-key-form .axo-key-select .axo-select-menu {
+  left: -34px;
+}
+
+.axo-memory-kind-select {
+  flex: 0 0 auto;
+  width: 108px;
+}
+
+.axo-memory-kind-select .axo-select-btn {
+  min-height: 32px;
+}
+
+.axo-memory-add > input {
+  flex: 1 1 150px;
+}
+
+/* ---- Voice block ---- */
+.axo-settings {
+  padding-bottom: calc(64px + env(safe-area-inset-bottom));
+}
+
+.axo-voice-block {
+  gap: 14px;
+}
+
+.axo-voice-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.axo-voice-label {
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 550;
+}
+
+.axo-voice-voices {
+  flex: 0 1 220px;
+}
+
+.axo-voice-url {
+  display: flex;
+  gap: 8px;
+}
+
+.axo-voice-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  outline: none;
+  transition: border-color 140ms ease;
+}
+
+.axo-voice-input::placeholder {
+  color: var(--muted);
+}
+
+.axo-voice-input:focus {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.axo-voice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.axo-voice-check {
+  border: 1px solid var(--line-soft);
+}
+
+.axo-voice-note {
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--ink-soft);
+}
+
+.axo-voice-ringtone-head {
+  margin-top: 2px;
+}
+
+.axo-mascot-motion {
+  padding-top: 2px;
+}
+
+.axo-mascot-motion label {
+  align-items: flex-start;
+}
+
+.axo-mascot-motion label > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.axo-mascot-motion strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.axo-mascot-motion small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.axo-mascot-motion input[type="checkbox"] {
+  margin-top: 1px;
+}
+
+.axo-section-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  color: var(--muted);
+}
+
+.axo-settings-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 2px;
+  cursor: pointer;
+}
+
+.axo-settings-toggle input {
+  margin-top: 3px;
+}
+
+.axo-settings-toggle strong {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.axo-settings-toggle small {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.axo-disclosure {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.axo-disclosure:hover {
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface-2));
+}

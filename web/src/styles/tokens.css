@@ -1,0 +1,78 @@
+/* Axo keeps the original open-muse palette and glass language, driven by two
+   explicit themes so the in-app Dark/Light switch always matches. */
+:root {
+  font-family:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "DM Sans", sans-serif;
+  color-scheme: light;
+  --bg: #fcfcfc;
+  --chat-paper: #fcfcfc;
+  --chat-gray: #eaeaeb;
+  --chat-blue: #c9e5ff;
+  --ink: #161618;
+  --ink-strong: #0f172a;
+  --ink-soft: #3c3c42;
+  --muted: #737377;
+  --line: #e4e4e7;
+  --line-soft: rgb(0 0 0 / 8%);
+  --surface: #ffffff;
+  --surface-2: #f0f0f3;
+  --surface-glass: rgb(247 247 247 / 82%);
+  --glass-border: #ececec;
+  --glass-inset: rgb(255 255 255 / 92%);
+  --glass-shadow: 0 4px 18px rgb(0 0 0 / 4%);
+  --popover-bg: rgb(252 252 252 / 92%);
+  --popover-ring: rgb(255 255 255 / 70%);
+  --popover-shadow: 0 14px 48px rgb(0 0 0 / 16%);
+  --card-bg: #ffffff;
+  --card-shadow: 0 4px 22px rgb(17 17 20 / 7%);
+  --selection-bg: #e8e8e8;
+  --segment-active: #ffffff;
+  --accent: #0a6d9e;
+  --accent-soft: #e6f6fe;
+  /* Filled surfaces (sent bubble, primary button, toggles) carry the silver-cyan
+     accent; --accent stays darker because it is used for text on paper. */
+  --accent-fill: linear-gradient(135deg, #a8e3ff, #38bdf8 58%, #23a9e2);
+  --accent-fill-ink: #04202e;
+  --code-bg: #ffffff;
+  --code-head-line: rgb(0 0 0 / 12%);
+  --scrim: rgb(0 0 0 / 28%);
+  --drawer-bg: #fcfcfc;
+  --danger: #c93c3c;
+  --tab-bottom: max(20px, calc(env(safe-area-inset-bottom) - 13px));
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #000000;
+  --chat-paper: #000000;
+  --chat-gray: #1f1f1f;
+  --chat-blue: #0b4f8a;
+  --ink: #ffffff;
+  --ink-strong: #f8fafc;
+  --ink-soft: #d6d6db;
+  --muted: #98989f;
+  --line: #38383a;
+  --line-soft: rgb(255 255 255 / 10%);
+  --surface: #1c1c1e;
+  --surface-2: #2c2c2e;
+  --surface-glass: rgb(44 44 46 / 82%);
+  --glass-border: #38383a;
+  --glass-inset: rgb(255 255 255 / 6%);
+  --glass-shadow: 0 4px 18px rgb(0 0 0 / 12%);
+  --popover-bg: rgb(44 44 46 / 92%);
+  --popover-ring: rgb(255 255 255 / 8%);
+  --popover-shadow: 0 14px 48px rgb(0 0 0 / 50%);
+  --card-bg: #1c1c1e;
+  --card-shadow: 0 8px 30px rgb(0 0 0 / 32%);
+  --selection-bg: #3a3a3c;
+  --segment-active: #48484a;
+  --accent: #57c8f5;
+  --accent-soft: rgb(87 200 245 / 16%);
+  --accent-fill: linear-gradient(135deg, #3aa8d8, #2b8fc7 60%, #1f7ba8);
+  --accent-fill-ink: #f2fbff;
+  --code-bg: #1c1c1e;
+  --code-head-line: rgb(255 255 255 / 14%);
+  --scrim: rgb(0 0 0 / 55%);
+  --drawer-bg: #000000;
+  --danger: #ff6b6b;
+}

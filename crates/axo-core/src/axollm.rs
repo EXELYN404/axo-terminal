@@ -134,6 +134,10 @@ impl AxoLlm {
         names
     }
 
+    pub fn has_byok(&self) -> bool {
+        self.byok.is_some()
+    }
+
     pub fn last_model(&self) -> Option<String> {
         self.last_model.lock().ok().and_then(|m| m.clone())
     }

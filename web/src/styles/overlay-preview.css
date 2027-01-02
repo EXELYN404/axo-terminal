@@ -1,0 +1,782 @@
+/* Dev-only overlay placement mock (`#overlay-preview`). */
+
+.ovp {
+  min-height: 100dvh;
+  padding: max(22px, env(safe-area-inset-top)) 18px 40px;
+  background:
+    radial-gradient(80% 60% at 15% -10%, #17242c 0%, transparent 60%),
+    radial-gradient(70% 60% at 95% 0%, #1b1a24 0%, transparent 55%), #08090b;
+  color: #f2f3f5;
+  font-family: inherit;
+}
+
+.ovp-head {
+  max-width: 1180px;
+  margin: 0 auto 20px;
+  display: grid;
+  gap: 6px;
+}
+
+.ovp-eyebrow {
+  font-size: 10.5px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  opacity: 0.5;
+}
+
+.ovp-head h1 {
+  margin: 0;
+  font-size: 30px;
+  letter-spacing: -0.02em;
+}
+
+.ovp-head p {
+  margin: 0;
+  max-width: 760px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  opacity: 0.68;
+}
+
+.ovp-links {
+  display: flex;
+  gap: 16px;
+  font-size: 12.5px;
+}
+
+.ovp-links a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.ovp-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 22px;
+  max-width: 1180px;
+  margin: 0 auto;
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .ovp-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.ovp-stage {
+  display: grid;
+  place-items: center;
+  min-height: 700px;
+  border-radius: 28px;
+  background:
+    radial-gradient(60% 50% at 50% 0%, rgb(56 189 248 / 8%) 0%, transparent 70%),
+    linear-gradient(180deg, rgb(255 255 255 / 4%), rgb(255 255 255 / 1%));
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 7%);
+  perspective: 1500px;
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+}
+
+.ovp-stage:active {
+  cursor: grabbing;
+}
+
+.ovp-3d {
+  transform-style: preserve-3d;
+  transition: transform 260ms cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+/* `zoom` (not transform) so the mock keeps its layout size and cannot be
+   clipped by the stage; drag deltas are divided by the same factor. */
+.ovp-scale {
+  display: grid;
+  place-items: center;
+}
+
+/* ---------- phone ---------- */
+
+.ovp-phone {
+  position: relative;
+  border-radius: 46px;
+  padding: 12px;
+  background: linear-gradient(155deg, #3a3f47 0%, #14161a 45%, #2a2e34 100%);
+  box-shadow:
+    0 2px 0 rgb(255 255 255 / 12%) inset,
+    0 40px 80px -30px rgb(0 0 0 / 80%),
+    0 0 0 1px rgb(0 0 0 / 60%);
+}
+
+.ovp-screen {
+  position: relative;
+  border-radius: 34px;
+  overflow: hidden;
+  background: #0b0d10;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 8%);
+}
+
+.ovp-notch {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  width: 84px;
+  height: 22px;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: #05060a;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 6%);
+}
+
+/* ---------- android home screen mock ---------- */
+
+.ovp-wall {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(70% 45% at 20% 10%, #1d4d63 0%, transparent 60%),
+    radial-gradient(60% 40% at 90% 30%, #3a2a52 0%, transparent 60%),
+    linear-gradient(180deg, #0e1a22 0%, #0a0b10 70%);
+}
+
+.ovp-status {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 18px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #e8edf2;
+  letter-spacing: 0.02em;
+}
+
+.ovp-status-icons {
+  display: flex;
+  gap: 4px;
+}
+
+.ovp-status-icons i {
+  width: 12px;
+  height: 8px;
+  border-radius: 2px;
+  background: rgb(255 255 255 / 55%);
+}
+
+.ovp-appgrid {
+  position: absolute;
+  inset: 92px 24px auto;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 22px 18px;
+}
+
+.ovp-appgrid span {
+  aspect-ratio: 1;
+  border-radius: 15px;
+  background: linear-gradient(160deg, #ffffff 0%, #c9d3dc 100%);
+}
+
+.ovp-dock {
+  position: absolute;
+  inset: auto 18px 44px;
+  height: 62px;
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  border-radius: 22px;
+  background: rgb(255 255 255 / 9%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 8%);
+}
+
+.ovp-dock i {
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  background: linear-gradient(160deg, #f7f9fb, #b9c6d1);
+}
+
+.ovp-nav {
+  position: absolute;
+  bottom: 9px;
+  left: 50%;
+  width: 118px;
+  height: 4px;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 42%);
+}
+
+/* ---------- guides ---------- */
+
+.ovp-guide {
+  position: absolute;
+  pointer-events: none;
+}
+
+.ovp-guide.v {
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 1px dashed rgb(56 189 248 / 45%);
+}
+
+.ovp-guide.h {
+  left: 0;
+  right: 0;
+  height: 0;
+  border-top: 1px dashed rgb(56 189 248 / 45%);
+}
+
+.ovp-guide::after {
+  content: attr(data-label);
+  position: absolute;
+  font-size: 8.5px;
+  letter-spacing: 0.04em;
+  color: rgb(56 189 248 / 90%);
+  background: rgb(6 14 20 / 80%);
+  padding: 1px 4px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+
+.ovp-guide.v::after {
+  top: 30px;
+  left: 3px;
+}
+
+.ovp-guide.h::after {
+  left: 50%;
+  top: 2px;
+  transform: translateX(-50%);
+}
+
+/* ---------- floating pill ---------- */
+
+.ovp-pill {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 4px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: grab;
+  touch-action: none;
+  transition:
+    background 220ms ease,
+    padding 220ms ease,
+    border-color 220ms ease,
+    box-shadow 220ms ease;
+}
+
+.ovp-pill:not(.idle) {
+  padding: 5px 14px 5px 5px;
+  background: rgb(20 20 24 / 86%);
+  border-color: rgb(255 255 255 / 12%);
+  box-shadow: 0 10px 26px rgb(0 0 0 / 38%);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+
+.ovp-pill.attention {
+  box-shadow:
+    0 0 0 2px rgb(56 189 248 / 55%),
+    0 10px 26px rgb(0 0 0 / 38%);
+}
+
+.ovp-disc {
+  position: relative;
+  flex: none;
+  display: block;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 35%, #fff, #ececee);
+  box-shadow: 0 6px 16px rgb(0 0 0 / 35%);
+}
+
+.ovp-disc .companion-avatar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform: scale(0.676);
+  transform-origin: 0 0;
+  background: transparent;
+}
+
+.ovp-label {
+  max-width: 172px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  font-weight: 500;
+  color: #f4f4f6;
+}
+
+.ovp-pill.attention .ovp-label {
+  color: var(--accent);
+}
+
+.ovp-hidden {
+  position: absolute;
+  inset: 40% 22px auto;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgb(8 12 16 / 82%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 12%);
+  font-size: 11.5px;
+  line-height: 1.5;
+  text-align: center;
+  color: #cfd8df;
+}
+
+.ovp-hidden code {
+  color: var(--accent);
+  font-size: 10.5px;
+}
+
+/* ---------- in-app scene ---------- */
+
+.ovp-app-bg {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, #0a0e13 0%, #070a0e 100%);
+}
+
+.ovp-app-head {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 58px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 18px;
+  border-bottom: 1px solid rgb(255 255 255 / 7%);
+  font-size: 15px;
+}
+
+.ovp-app-dot {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #fff, #e7e2d6);
+}
+
+.ovp-thread {
+  position: absolute;
+  inset: 74px 16px auto;
+  display: grid;
+  gap: 10px;
+}
+
+.ovp-msg {
+  max-width: 78%;
+  padding: 9px 12px;
+  border-radius: 16px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.ovp-msg.them {
+  background: rgb(255 255 255 / 7%);
+  color: #e7ebef;
+  border-bottom-left-radius: 6px;
+}
+
+.ovp-msg.me {
+  justify-self: end;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: #eaf6ff;
+  border-bottom-right-radius: 6px;
+}
+
+.ovp-callpill {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 14px 7px 8px;
+  border-radius: 999px;
+  border: 1px solid rgb(255 255 255 / 12%);
+  background: rgb(16 21 28 / 88%);
+  -webkit-backdrop-filter: blur(22px) saturate(1.6);
+  backdrop-filter: blur(22px) saturate(1.6);
+  box-shadow: 0 12px 30px rgb(0 0 0 / 40%);
+}
+
+.ovp-callpill-disc {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 34%, #fff, #f0e9dd);
+}
+
+.ovp-callpill-disc .companion-avatar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform: scale(0.5);
+  transform-origin: 0 0;
+  background: transparent;
+}
+
+.ovp-callpill-text {
+  display: grid;
+  line-height: 1.2;
+}
+
+.ovp-callpill-text strong {
+  font-size: 11.5px;
+}
+
+.ovp-callpill-text em {
+  font-style: normal;
+  font-size: 10px;
+  opacity: 0.6;
+}
+
+.ovp-callpill-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 12%);
+}
+
+.ovp-callpill-btn.end {
+  background: #f05252;
+}
+
+.ovp-composer {
+  position: absolute;
+  inset: auto 16px 66px;
+  height: 42px;
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  border-radius: 21px;
+  background: rgb(255 255 255 / 6%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 8%);
+  font-size: 12px;
+  color: rgb(255 255 255 / 40%);
+}
+
+.ovp-tabs {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  border-top: 1px solid rgb(255 255 255 / 7%);
+}
+
+.ovp-tabs i {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 18%);
+}
+
+/* ---------- desktop ---------- */
+
+.ovp-desktop {
+  position: relative;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #0a1016;
+  box-shadow:
+    0 40px 90px -30px rgb(0 0 0 / 80%),
+    0 0 0 1px rgb(255 255 255 / 8%);
+}
+
+.ovp-desk-wall {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(60% 50% at 25% 20%, #1c3b52 0%, transparent 60%),
+    radial-gradient(50% 40% at 85% 70%, #2a2440 0%, transparent 60%),
+    linear-gradient(160deg, #0b1620, #07090d);
+}
+
+.ovp-desk-window {
+  position: absolute;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 5%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 8%);
+  padding: 10px 12px;
+  font-size: 11px;
+  color: rgb(255 255 255 / 45%);
+}
+
+.ovp-desk-taskbar {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 16px;
+  background: rgb(10 14 18 / 82%);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  font-size: 11px;
+  color: rgb(255 255 255 / 55%);
+}
+
+.ovp-desk-taskbar i {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  background: rgb(255 255 255 / 16%);
+}
+
+.ovp-desk-taskbar span {
+  margin-left: auto;
+}
+
+.ovp-win {
+  position: absolute;
+  border-radius: 12px;
+  border: 1px dashed rgb(56 189 248 / 55%);
+  cursor: grab;
+  touch-action: none;
+}
+
+.ovp-win-tag {
+  position: absolute;
+  top: -16px;
+  left: 0;
+  font-size: 8.5px;
+  letter-spacing: 0.04em;
+  color: rgb(56 189 248 / 90%);
+  white-space: nowrap;
+}
+
+.ovp-win-inner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  padding: 4px 6px;
+  box-sizing: border-box;
+}
+
+.ovp-mascot {
+  position: relative;
+  flex: 0 0 auto;
+  width: 78px;
+  height: 78px;
+}
+
+.ovp-mascot .companion-avatar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform: scale(1.147);
+  transform-origin: 0 0;
+  background: transparent;
+}
+
+.ovp-bubble {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  max-width: 196px;
+  padding: 8px 12px;
+  border-radius: 18px 18px 18px 6px;
+  border: 1px solid rgb(255 255 255 / 10%);
+  background: rgb(24 26 30 / 82%);
+  -webkit-backdrop-filter: blur(20px) saturate(1.6);
+  backdrop-filter: blur(20px) saturate(1.6);
+  box-shadow: 0 12px 30px rgb(0 0 0 / 40%);
+}
+
+.ovp-bubble strong {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: rgb(255 255 255 / 55%);
+}
+
+.ovp-bubble span {
+  overflow: hidden;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: #f2f4f6;
+}
+
+.ovp-bubble span.attention {
+  color: var(--accent);
+}
+
+/* ---------- panel ---------- */
+
+.ovp-panel {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  border-radius: 22px;
+  background: rgb(255 255 255 / 4%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 8%);
+  font-size: 12.5px;
+}
+
+.ovp-tabs-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 3px;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 6%);
+}
+
+.ovp-tabs-row button {
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: rgb(255 255 255 / 62%);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ovp-tabs-row button[data-active="true"] {
+  background: rgb(255 255 255 / 92%);
+  color: #0a0c10;
+  font-weight: 600;
+}
+
+.ovp-field {
+  display: grid;
+  gap: 7px;
+}
+
+.ovp-field > span {
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgb(255 255 255 / 45%);
+}
+
+.ovp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ovp-chips button {
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid rgb(255 255 255 / 12%);
+  background: rgb(255 255 255 / 5%);
+  color: inherit;
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.ovp-chips button[data-active="true"] {
+  background: var(--accent-fill);
+  border-color: transparent;
+  color: #04121a;
+  font-weight: 600;
+}
+
+.ovp-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: rgb(255 255 255 / 72%);
+}
+
+.ovp-toggle input {
+  accent-color: var(--accent);
+}
+
+.ovp-readout {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  padding: 10px;
+  border-radius: 14px;
+  background: rgb(0 0 0 / 30%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 7%);
+}
+
+.ovp-readout div {
+  display: grid;
+  gap: 2px;
+}
+
+.ovp-readout span {
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgb(255 255 255 / 40%);
+}
+
+.ovp-readout strong {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ovp-note {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: rgb(255 255 255 / 50%);
+}
+
+/* ---------- legend ---------- */
+
+.ovp-legend {
+  max-width: 1180px;
+  margin: 30px auto 0;
+}
+
+.ovp-legend h2 {
+  margin: 0 0 12px;
+  font-size: 18px;
+  letter-spacing: -0.01em;
+}
+
+.ovp-legend table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.ovp-legend th,
+.ovp-legend td {
+  padding: 10px 12px;
+  text-align: left;
+  border-bottom: 1px solid rgb(255 255 255 / 8%);
+  vertical-align: top;
+}
+
+.ovp-legend th {
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: rgb(255 255 255 / 45%);
+}
+
+.ovp-legend code {
+  font-size: 11px;
+  color: var(--accent);
+}

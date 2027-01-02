@@ -76,6 +76,9 @@ pub struct Agent {
     /// Values a person can change while the process runs. Config holds the
     /// startup values; these are the ones the loop reads.
     runtime: RuntimeSettings,
+    /// The shell's composer mode. Appended as a trailing section so the
+    /// Hermes instructions above it stay byte-for-byte intact.
+    style_hint: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -144,6 +147,7 @@ impl Agent {
             total_output_tokens: 0,
             cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             runtime,
+            style_hint: None,
         };
         agent.model = agent.config.model.clone().unwrap_or_else(|| "gpt-oss-120b".to_string());
         agent.hydrate()?;
@@ -209,6 +213,15 @@ impl Agent {
         })
     }
 
+    /// A one-line style directive from the UI mode picker.
+    pub fn set_style_hint(&mut self, hint: Option<String>) {
+        self.style_hint = hint.filter(|line| !line.trim().is_empty());
+    }
+
+    pub fn has_byok(&self) -> bool {
+        self.llm.has_byok()
+    }
+
     fn system_prompt(&self) -> String {
         let inputs = PromptInputs {
             config: &self.config,
@@ -221,7 +234,11 @@ impl Agent {
             skills: load_skills(&self.config.skills_dir()),
             summary: self.summary.as_deref(),
         };
-        prompt::build(&inputs)
+        let base = prompt::build(&inputs);
+        match &self.style_hint {
+            Some(hint) => format!("{base}\n\n## Mode\n{hint}\n"),
+            None => base,
+        }
     }
 
     fn persist(&self, message: &Message) -> Result<()> {

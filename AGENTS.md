@@ -17,9 +17,8 @@ crates/axo-web/    axum server + rust-embed assets (SSE streaming)
 crates/axo/        the `axo` binary (serve, chat, version)
 assets/tools/      Hermes tool JSON Schemas, verbatim — do not edit
 assets/            mascot PNGs rendered from Axo's companion.svg
-assets/web/        web shell: index.html, agent.css, app.js
-assets/web/muse/   Axo's stylesheets, copied verbatim — do not edit
-assets/web/brand/  axo-plush.png, the body the companion CSS draws on
+web/               Axo Muse's own frontend (React + Vite), copied verbatim
+web/dist/          its build output, embedded by rust-embed — rebuild, never edit
 scripts/dev/       extractors and the parity verifier
 docs/              parity audit and invariants
 ```
@@ -45,8 +44,11 @@ python3 scripts/dev/verify-hermes-parity.py --hermes /tmp/hermes-upstream
   line in `docs/HERMES-PARITY.md`.
 - New tools: schema file in `assets/tools/`, executor in `tools.rs`, name in the
   `SCHEMAS` table, and a test that the schema is a valid OpenAI function.
-- The web UI has no build step. Edit `assets/web/*` directly; rust-embed picks the
-  files up at compile time.
+- The web UI is upstream's. Edit `web/src/*` only for display strings; then
+  `cd web && npm run build` and commit `web/dist`. Never hand-edit `web/dist`.
+- `crates/axo-web/src/muse.rs` holds the Muse API contract. Add a route there
+  instead of changing the engine when the shell needs a new shape.
+
 
 ## Testing without a network
 

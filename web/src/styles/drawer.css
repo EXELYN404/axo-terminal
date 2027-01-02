@@ -1,0 +1,243 @@
+/* Left chat history drawer, following the original sidebar surface. */
+.axo-edge-swipe {
+  position: fixed;
+  top: 120px;
+  bottom: 120px;
+  z-index: 25;
+  touch-action: pan-y;
+}
+
+.axo-drawer-root {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  pointer-events: none;
+}
+
+.axo-drawer-scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--scrim);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms ease-out;
+}
+
+.axo-drawer-scrim[data-visible="true"] {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.axo-drawer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: min(360px, 86vw);
+  display: flex;
+  flex-direction: column;
+  padding: calc(16px + env(safe-area-inset-top)) 14px calc(12px + env(safe-area-inset-bottom));
+  background: var(--drawer-bg);
+  color: var(--ink);
+  border-radius: 0 34px 34px 0;
+  box-shadow: 20px 0 60px rgb(0 0 0 / 18%);
+  transform: translateX(-100%);
+  transition: transform 320ms cubic-bezier(0.3, 0.6, 0.1, 1);
+  pointer-events: auto;
+  overflow: hidden;
+}
+
+.axo-drawer-root[data-open="true"] .axo-drawer {
+  transform: translateX(0);
+}
+
+.axo-drawer-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 2px 14px;
+}
+
+.axo-drawer-avatar {
+  width: 36px;
+  height: 36px;
+  position: relative;
+  overflow: hidden;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.axo-drawer-avatar .companion-avatar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  transform: scale(0.5294);
+}
+
+.axo-drawer-brand {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.axo-drawer-brand strong {
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.3px;
+}
+
+.axo-drawer-brand span {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.axo-drawer-head .glass-button {
+  width: 36px;
+  height: 36px;
+}
+
+.axo-drawer-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+.axo-drawer-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 11px 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font-size: 15px;
+}
+
+.axo-drawer-search input::placeholder {
+  color: var(--muted);
+}
+
+.axo-new-chat {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin: 10px 0 4px;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--surface-glass);
+  box-shadow:
+    inset 0 0 0 1px var(--glass-inset),
+    var(--glass-shadow);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  transition: transform 120ms ease-out;
+}
+
+.axo-new-chat:active {
+  transform: scale(0.985);
+}
+
+.axo-drawer-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 0 12px;
+  scrollbar-width: none;
+}
+
+.axo-drawer-list::-webkit-scrollbar {
+  display: none;
+}
+
+.axo-drawer-group {
+  margin-top: 12px;
+}
+
+.axo-history-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 14px;
+  transition: background-color 140ms ease-out;
+}
+
+.axo-history-row[data-active="true"] {
+  background: var(--surface-2);
+}
+
+.axo-history-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 10px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  color: var(--ink);
+}
+
+.axo-history-main strong {
+  font-size: 14px;
+  font-weight: 550;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.axo-history-main small {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.axo-history-delete {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  margin-right: 2px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+}
+
+.axo-history-delete:active {
+  background: var(--surface);
+}
+
+.axo-history-confirm {
+  display: flex;
+  gap: 4px;
+  padding-right: 4px;
+}
+
+.axo-drawer-empty {
+  margin: 28px 12px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+.axo-drawer-foot {
+  padding: 10px 4px 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  text-align: center;
+}
