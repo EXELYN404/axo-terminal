@@ -16,6 +16,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.View
+import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.webkit.CookieManager
@@ -27,7 +28,6 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
-import android.widget.TextView
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
@@ -44,7 +44,6 @@ class MainActivity : android.app.Activity() {
     }
 
     private lateinit var web: WebView
-    private lateinit var splash: TextView
     private val main = Handler(Looper.getMainLooper())
     private val poller = Executors.newSingleThreadExecutor()
     private var loaded = false
@@ -75,21 +74,26 @@ class MainActivity : android.app.Activity() {
 
         val root = FrameLayout(this)
         // The status bar is translucent; padding the shell keeps the app's own
-        // header clear of it instead of drawing text under the clock.
-        root.setPadding(0, statusBarHeight(), 0, 0)
+        // header clear of it instead of drawing text under the clock. The
+        // status_bar_height resource reports 0 on several Android 13+ builds, so
+        // on API 30+ the window goes edge to edge and the real inset is used.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.setDecorFitsSystemWindows(false)
+            root.setOnApplyWindowInsetsListener { view, insets ->
+                val bars = insets.getInsets(
+                    WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout(),
+                )
+                view.setPadding(0, bars.top, 0, 0)
+                insets
+            }
+        } else {
+            root.setPadding(0, statusBarHeight(), 0, 0)
+        }
         root.setBackgroundColor(SURFACE)
         web = WebView(this)
         web.visibility = View.INVISIBLE
         web.setBackgroundColor(SURFACE)
-        splash = TextView(this).apply {
-            text = getString(R.string.app_name)
-            textSize = 18f
-            gravity = android.view.Gravity.CENTER
-            setTextColor(0xFFF4F4F5.toInt())
-            setBackgroundColor(SURFACE)
-        }
         root.addView(web, FrameLayout.LayoutParams(-1, -1))
-        root.addView(splash, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
 
         web.settings.apply {
@@ -229,7 +233,6 @@ class MainActivity : android.app.Activity() {
                     loaded = true
                     web.loadUrl(AxoPrefs.url(this))
                 } else {
-                    splash.text = "${getString(R.string.app_name)}\n\nstarting engine…"
                     main.postDelayed({ waitForEngine() }, 700)
                 }
             }
@@ -237,16 +240,14 @@ class MainActivity : android.app.Activity() {
     }
 
     /**
-     * Hand the screen to the web app. Called from the first paint callback, so
-     * the dark splash stays up instead of flashing an empty WebView.
+     * Hand the screen to the web app on the first paint. The WebView stays
+     * invisible until then so no white frame is ever drawn; there is no text
+     * splash on top, which used to sit over the shell and swallow every tap.
      */
     private fun revealWeb() {
         if (!loaded) return
         main.post {
-            web.visibility = View.VISIBLE
-            splash.animate().alpha(0f).setDuration(120).withEndAction {
-                splash.visibility = View.GONE
-            }.start()
+            if (web.visibility != View.VISIBLE) web.visibility = View.VISIBLE
         }
     }
 

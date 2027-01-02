@@ -224,6 +224,8 @@ export function ChatPage({
         current = await createSession(mode, titleFor(text));
         setSession(current);
         onSessionChange?.(current.id);
+        // Show it in history now, not only after the turn finishes.
+        onSessionsChanged();
       }
       const userMessage = newMessage(current.id, "user", mode, text);
       const assistantMessage = {

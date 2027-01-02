@@ -141,9 +141,12 @@ a {
   height: 36px;
 }
 
+/* Decorative: the header floats over scrolling content, so the mascot must not
+   swallow taps meant for the list underneath it. */
 .companion-status {
   position: absolute;
   top: env(safe-area-inset-top);
+  pointer-events: none;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -156,8 +159,8 @@ a {
   transition: transform 120ms ease-out;
 }
 
-.companion-status:active {
-  transform: translateX(-50%) scale(0.96);
+.companion-status > * {
+  pointer-events: none;
 }
 
 .companion-name {

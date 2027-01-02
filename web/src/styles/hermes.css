@@ -4,7 +4,9 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding-bottom: 28px;
+  /* The tab bar floats over the page; without this the last row of cards sits
+     under it and cannot be tapped. */
+  padding-bottom: calc(96px + env(safe-area-inset-bottom));
 }
 
 .hx-list {
@@ -81,10 +83,18 @@
   cursor: pointer;
 }
 
+/* Tonal, not outlined: a 1px accent ring around a soft fill reads as a hard
+   box on a phone, so the selected chip is a filled pill with no visible border. */
 .hx-chip.on {
-  background: var(--accent-soft);
-  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  border-color: transparent;
   color: var(--accent);
+  font-weight: 650;
+  box-shadow: inset 0 0 0 0 transparent;
+}
+
+.hx-chip.on:active {
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
 .hx-form {
@@ -369,7 +379,8 @@
 
 .prov-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  /* Three across on a 360px phone keeps the brand list short. */
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -402,13 +413,20 @@
 .prov-logo {
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 30px;
+  height: 30px;
   color: var(--ink);
 }
 
+.prov-logo svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* Brand marks keep their own colours; the selection is carried by the card. */
 .prov-card.on .prov-logo {
-  color: var(--accent);
+  color: var(--ink);
 }
 
 .prov-logo svg {
