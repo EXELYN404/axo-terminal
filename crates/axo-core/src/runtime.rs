@@ -16,9 +16,14 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use serde_json::json;
 
-/// Alpine's minirootfs for aarch64; ~3.5 MB compressed.
-pub const DEFAULT_ROOTFS_URL: &str =
-    "https://dl-cdn.alpinelinux.org/alpine/v3.20/releases/aarch64/alpine-minirootfs-3.20.3-aarch64.tar.gz";
+/// Alpine's minirootfs for the architecture this binary was built for,
+/// ~3.5 MB compressed. The archive must match the host, because proot runs the
+/// rootfs natively rather than emulating it.
+pub const DEFAULT_ROOTFS_URL: &str = if cfg!(target_arch = "aarch64") {
+    "https://dl-cdn.alpinelinux.org/alpine/v3.20/releases/aarch64/alpine-minirootfs-3.20.3-aarch64.tar.gz"
+} else {
+    "https://dl-cdn.alpinelinux.org/alpine/v3.20/releases/x86_64/alpine-minirootfs-3.20.3-x86_64.tar.gz"
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -69,6 +74,9 @@ pub struct Runtime {
     mode: Mutex<Mode>,
     progress: Mutex<Option<Progress>>,
     busy: AtomicBool,
+    /// Whether the proot on this device understands `--link2symlink`, which
+    /// Termux ships but the Debian package does not.
+    link2symlink: OnceLock<bool>,
 }
 
 impl Runtime {
@@ -80,6 +88,7 @@ impl Runtime {
             mode: Mutex::new(mode),
             progress: Mutex::new(None),
             busy: AtomicBool::new(false),
+            link2symlink: OnceLock::new(),
         });
         // A saved choice outlives a restart, like the provider setting.
         if let Ok(raw) = std::fs::read_to_string(runtime.dir.join("mode")) {
@@ -256,6 +265,24 @@ impl Runtime {
         Ok(())
     }
 
+    /// Termux's proot adds `--link2symlink`; the Debian build rejects it.
+    fn supports_link2symlink(&self, proot: &Path) -> bool {
+        *self.link2symlink.get_or_init(|| {
+            std::process::Command::new(proot)
+                .arg("--help")
+                .output()
+                .map(|out| {
+                    let text = format!(
+                        "{}{}",
+                        String::from_utf8_lossy(&out.stdout),
+                        String::from_utf8_lossy(&out.stderr)
+                    );
+                    text.contains("--link2symlink")
+                })
+                .unwrap_or(false)
+        })
+    }
+
     /// Wrap a shell command so it runs inside the rootfs.
     pub fn proot_command(&self, command: &str, workdir: &Path) -> Result<Vec<String>> {
         let proot = self
@@ -266,10 +293,11 @@ impl Runtime {
         }
         let rootfs = self.rootfs();
         let workspace = workdir.display().to_string();
-        let args = vec![
-            proot.display().to_string(),
-            "-0".into(),
-            "--link2symlink".into(),
+        let mut args = vec![proot.display().to_string(), "-0".into()];
+        if self.supports_link2symlink(&proot) {
+            args.push("--link2symlink".into());
+        }
+        args.extend([
             "-r".into(),
             rootfs.display().to_string(),
             "-b".into(),
@@ -285,7 +313,7 @@ impl Runtime {
             "/bin/sh".into(),
             "-lc".into(),
             command.to_string(),
-        ];
+        ]);
         Ok(args)
     }
 }
