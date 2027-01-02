@@ -87,6 +87,22 @@ impl Config {
         self.home.join("skills")
     }
 
+    /// Provider choice saved by the settings surface, so a gateway or cron turn
+    /// uses the same endpoint the operator picked in the UI.
+    pub fn apply_saved_provider(&mut self) {
+        let Ok(raw) = std::fs::read_to_string(self.home.join("config.json")) else { return };
+        let Ok(saved) = serde_json::from_str::<serde_json::Value>(&raw) else { return };
+        if let Some(value) = saved.get("base_url").and_then(|v| v.as_str()).filter(|v| !v.trim().is_empty()) {
+            self.base_url = Some(value.to_string());
+        }
+        if let Some(value) = saved.get("api_key").and_then(|v| v.as_str()).filter(|v| !v.trim().is_empty()) {
+            self.api_key = Some(value.to_string());
+        }
+        if let Some(value) = saved.get("model").and_then(|v| v.as_str()).filter(|v| !v.trim().is_empty()) {
+            self.model = Some(value.to_string());
+        }
+    }
+
     /// Create the state directories; safe to call on every start.
     pub fn prepare(&self) -> std::io::Result<()> {
         std::fs::create_dir_all(&self.home)?;

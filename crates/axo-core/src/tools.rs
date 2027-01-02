@@ -36,9 +36,20 @@ const SCHEMAS: &[(&str, &str)] = &[
     ("skill_view", schema!("skill_view")),
     ("session_search", schema!("session_search")),
     ("todo_list", schema!("todo_list")),
+    ("skill_manage", schema!("skill_manage")),
+    ("delegate_task", schema!("delegate_task")),
 ];
 
 pub const MAX_RESULT_CHARS: usize = 100_000;
+
+/// Children per delegate_task call. Hermes makes this a config value
+/// (`delegation.max_concurrent_children`); AXO keeps one number so the phone
+/// cannot be asked to run ten agent loops at once.
+pub const MAX_CHILDREN: usize = 3;
+
+/// A child that runs longer than this is reported as a failure instead of
+/// holding the parent's turn open.
+const CHILD_TIMEOUT: Duration = Duration::from_secs(900);
 
 pub struct Shared {
     pub config: Arc<Config>,
@@ -108,6 +119,8 @@ impl Registry {
             "skill_view" => skill_view(arguments, shared),
             "session_search" => session_search(arguments, shared),
             "todo_list" => todo_list(arguments, shared),
+            "skill_manage" => skill_manage(arguments, shared),
+            "delegate_task" => delegate_task(arguments, shared).await,
             other => Ok(format!("Tool '{other}' has no executor in this build.")),
         };
         match result {
@@ -528,6 +541,298 @@ fn collect_skill_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// Hermes restricts a child to a subset of the parent's tools: it cannot
+/// delegate again, and it cannot touch the parent's memory or todo list.
+pub const CHILD_BLOCKED_TOOLS: &[&str] = &["delegate_task", "memory", "todo_list"];
+
+const SKILL_NAME_MAX: usize = 64;
+
+fn valid_skill_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= SKILL_NAME_MAX
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_' || c == '.')
+}
+
+/// The directory that holds a skill's SKILL.md, matched by frontmatter name or folder.
+fn find_skill(root: &Path, name: &str) -> Option<PathBuf> {
+    let mut files: Vec<PathBuf> = Vec::new();
+    collect_skill_files(root, &mut files);
+    for file in files {
+        let body = std::fs::read_to_string(&file).unwrap_or_default();
+        let folder = file.parent().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string());
+        if body.contains(&format!("name: {name}")) || folder.as_deref() == Some(name) {
+            return file.parent().map(Path::to_path_buf);
+        }
+    }
+    None
+}
+
+/// Every file an operation touches is recorded before the write, so one bad
+/// operation in a batch can put the tree back the way it was.
+#[derive(Default)]
+struct SkillJournal {
+    files: Vec<(PathBuf, Option<String>)>,
+    dirs: Vec<PathBuf>,
+}
+
+impl SkillJournal {
+    fn remember(&mut self, path: &Path) {
+        if self.files.iter().any(|(known, _)| known == path) {
+            return;
+        }
+        self.files.push((path.to_path_buf(), std::fs::read_to_string(path).ok()));
+    }
+
+    fn remember_dir(&mut self, path: &Path) {
+        self.dirs.push(path.to_path_buf());
+    }
+
+    fn rollback(&self) {
+        for (path, previous) in self.files.iter().rev() {
+            match previous {
+                Some(body) => {
+                    let _ = std::fs::write(path, body);
+                }
+                None => {
+                    let _ = std::fs::remove_file(path);
+                }
+            }
+        }
+        for dir in self.dirs.iter().rev() {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+}
+
+fn skill_manage(args: &Value, shared: &Shared) -> Result<String> {
+    let operations = args
+        .get("operations")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .context("skill_manage needs an 'operations' array")?;
+    if operations.is_empty() {
+        anyhow::bail!("skill_manage needs at least one operation");
+    }
+    let root = shared.config.skills_dir();
+    let deleting = operations
+        .iter()
+        .filter(|op| op.get("action").and_then(|v| v.as_str()) == Some("delete"))
+        .count();
+    if deleting > 0 && operations.len() > 1 {
+        anyhow::bail!("delete must be the only operation in a skill_manage call");
+    }
+
+    let mut journal = SkillJournal::default();
+    let mut reports: Vec<String> = Vec::new();
+    let applied = (|| -> Result<()> {
+        for (index, operation) in operations.iter().enumerate() {
+            let name = operation.get("name").and_then(|v| v.as_str()).unwrap_or_default().trim();
+            if !valid_skill_name(name) {
+                anyhow::bail!(
+                    "operation {}: '{name}' is not a valid skill name (lowercase letters, numbers, hyphens, dots, underscores, max {SKILL_NAME_MAX})",
+                    index + 1
+                );
+            }
+            let action = operation.get("action").and_then(|v| v.as_str()).unwrap_or_default();
+            let existing = find_skill(&root, name);
+            let report = match action {
+                "create" => {
+                    let content = operation.get("content").and_then(|v| v.as_str()).unwrap_or_default();
+                    if content.trim().is_empty() {
+                        anyhow::bail!("create for '{name}' needs 'content' (the full SKILL.md text)");
+                    }
+                    if existing.is_some() {
+                        anyhow::bail!("skill '{name}' already exists; use patch or delete instead");
+                    }
+                    let category = operation.get("category").and_then(|v| v.as_str()).unwrap_or_default().trim();
+                    let dir = if category.is_empty() { root.join(name) } else { root.join(category).join(name) };
+                    if !dir.exists() {
+                        journal.remember_dir(&dir);
+                    }
+                    std::fs::create_dir_all(&dir).with_context(|| format!("create {}", dir.display()))?;
+                    let file = dir.join("SKILL.md");
+                    journal.remember(&file);
+                    std::fs::write(&file, content).with_context(|| format!("write {}", file.display()))?;
+                    format!("created {}/SKILL.md", dir.strip_prefix(&root).unwrap_or(&dir).display())
+                }
+                "patch" => {
+                    let dir = existing
+                        .clone()
+                        .with_context(|| format!("skill '{name}' not found under {}; create it first", root.display()))?;
+                    let file = match operation.get("file_path").and_then(|v| v.as_str()) {
+                        Some(relative) => dir.join(relative),
+                        None => dir.join("SKILL.md"),
+                    };
+                    journal.remember(&file);
+                    let current = std::fs::read_to_string(&file)
+                        .with_context(|| format!("read {}", file.display()))?;
+                    let next = match operation.get("content").and_then(|v| v.as_str()) {
+                        Some(full) => full.to_string(),
+                        None => {
+                            let old = operation.get("old_string").and_then(|v| v.as_str()).unwrap_or_default();
+                            let new = operation.get("new_string").and_then(|v| v.as_str()).unwrap_or_default();
+                            if old.is_empty() {
+                                anyhow::bail!("patch for '{name}' needs 'old_string' + 'new_string', or 'content'");
+                            }
+                            if !current.contains(old) {
+                                anyhow::bail!("patch for '{name}': old_string does not appear in {}", file.display());
+                            }
+                            let replace_all =
+                                operation.get("replace_all").and_then(|v| v.as_bool()).unwrap_or(false);
+                            if replace_all {
+                                current.replace(old, new)
+                            } else {
+                                current.replacen(old, new, 1)
+                            }
+                        }
+                    };
+                    std::fs::write(&file, next).with_context(|| format!("write {}", file.display()))?;
+                    format!("patched {}", file.display())
+                }
+                "write_file" => {
+                    let dir = existing
+                        .clone()
+                        .with_context(|| format!("skill '{name}' not found under {}", root.display()))?;
+                    let relative = operation
+                        .get("file_path")
+                        .and_then(|v| v.as_str())
+                        .context("write_file needs 'file_path'")?;
+                    let body = operation
+                        .get("file_content")
+                        .and_then(|v| v.as_str())
+                        .context("write_file needs 'file_content'")?;
+                    let file = dir.join(relative);
+                    if let Some(parent) = file.parent() {
+                        std::fs::create_dir_all(parent)?;
+                    }
+                    journal.remember(&file);
+                    std::fs::write(&file, body).with_context(|| format!("write {}", file.display()))?;
+                    format!("wrote {}", file.display())
+                }
+                "remove_file" => {
+                    let dir = existing
+                        .clone()
+                        .with_context(|| format!("skill '{name}' not found under {}", root.display()))?;
+                    let relative = operation
+                        .get("file_path")
+                        .and_then(|v| v.as_str())
+                        .context("remove_file needs 'file_path'")?;
+                    let file = dir.join(relative);
+                    journal.remember(&file);
+                    std::fs::remove_file(&file).with_context(|| format!("remove {}", file.display()))?;
+                    format!("removed {}", file.display())
+                }
+                "delete" => {
+                    let dir = existing
+                        .with_context(|| format!("skill '{name}' not found under {}", root.display()))?;
+                    if let Some(absorbed) = operation.get("absorbed_into").and_then(|v| v.as_str()) {
+                        if find_skill(&root, absorbed).is_none() {
+                            anyhow::bail!("delete '{name}': absorbed_into '{absorbed}' does not exist");
+                        }
+                    }
+                    std::fs::remove_dir_all(&dir).with_context(|| format!("delete {}", dir.display()))?;
+                    format!("deleted {}", dir.display())
+                }
+                other => anyhow::bail!("unknown action '{other}' (create, patch, write_file, remove_file, delete)"),
+            };
+            reports.push(report);
+        }
+        Ok(())
+    })();
+
+    if let Err(error) = applied {
+        if journal.files.is_empty() && journal.dirs.is_empty() {
+            return Err(error);
+        }
+        journal.rollback();
+        return Err(error.context("skill_manage rolled back; no skill was changed"));
+    }
+    reports.push(format!("{} skills now installed in {}", crate::agent::load_skills(&root).len(), root.display()));
+    Ok(reports.join("\n"))
+}
+
+async fn delegate_task(args: &Value, shared: &Shared) -> Result<String> {
+    let tasks = args
+        .get("tasks")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .context("delegate_task needs a 'tasks' array")?;
+    if tasks.is_empty() {
+        anyhow::bail!("delegate_task needs at least one task");
+    }
+    if tasks.len() > MAX_CHILDREN {
+        anyhow::bail!(
+            "{} tasks requested but at most {MAX_CHILDREN} children run per call; split the batch",
+            tasks.len()
+        );
+    }
+
+    // Each child runs on its own blocking thread with a current-thread runtime:
+    // the child loop awaits itself through the tool registry, so it is not a
+    // Send future, and a thread keeps its SQLite handle off the caller's worker.
+    let mut handles = Vec::new();
+    for (index, task) in tasks.iter().enumerate() {
+        let goal = task.get("goal").and_then(|v| v.as_str()).unwrap_or_default().trim().to_string();
+        if goal.is_empty() {
+            anyhow::bail!("task {} has no 'goal'", index + 1);
+        }
+        let context = task.get("context").and_then(|v| v.as_str()).unwrap_or_default().to_string();
+        let config = Arc::clone(&shared.config);
+        let parent = shared.session_id.clone();
+        handles.push(tokio::task::spawn_blocking(move || {
+            let prompt = if context.trim().is_empty() {
+                goal
+            } else {
+                format!("{goal}\n\nContext from the parent agent:\n{context}")
+            };
+            let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+                Ok(runtime) => runtime,
+                Err(error) => return (index, Err(format!("start child runtime: {error}"))),
+            };
+            let session = format!("{parent}-sub{}", index + 1);
+            runtime.block_on(async move {
+                let mut child = match crate::agent::Agent::new_child(config, session, crate::prompt::Platform::Web)
+                {
+                    Ok(child) => child,
+                    Err(error) => return (index, Err(format!("{error:#}"))),
+                };
+                let mut sink = |_event: crate::agent::AgentEvent| {};
+                match tokio::time::timeout(CHILD_TIMEOUT, child.run_turn(&prompt, &mut sink)).await {
+                    Ok(Ok(answer)) => (index, Ok(answer)),
+                    Ok(Err(error)) => (index, Err(format!("{error:#}"))),
+                    Err(_) => (index, Err(format!("child gave up after {}s", CHILD_TIMEOUT.as_secs()))),
+                }
+            })
+        }));
+    }
+
+    let mut results: Vec<(usize, std::result::Result<String, String>)> = Vec::new();
+    for handle in handles {
+        match handle.await {
+            Ok(item) => results.push(item),
+            Err(error) => results.push((usize::MAX, Err(format!("child task failed to run: {error}")))),
+        }
+    }
+    results.sort_by_key(|(index, _)| *index);
+
+    let mut out = String::new();
+    for (index, result) in results {
+        let label = if index == usize::MAX { "?".to_string() } else { (index + 1).to_string() };
+        match result {
+            Ok(answer) => {
+                out.push_str(&format!("## Subagent {label} — finished\n"));
+                out.push_str(if answer.trim().is_empty() { "(no summary)" } else { answer.trim() });
+                out.push_str("\n\n");
+            }
+            Err(error) => out.push_str(&format!("## Subagent {label} — failed\n{error}\n\n")),
+        }
+    }
+    out.push_str("Children ran in isolated contexts; only their summaries appear above.");
+    Ok(out)
+}
+
 fn session_search(args: &Value, shared: &Shared) -> Result<String> {
     let query = args.get("query").and_then(|v| v.as_str()).unwrap_or_default().trim().to_string();
     let limit = args.get("limit").and_then(|v| v.as_u64()).unwrap_or(5) as usize;
@@ -693,6 +998,91 @@ mod tests {
         assert!(result.contains("1 replacement"));
         assert!(std::fs::read_to_string(&file).unwrap().contains("gamma"));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    fn skill_shared(dir: &Path) -> Shared {
+        Shared {
+            config: Arc::new(Config {
+                workspace: dir.to_path_buf(),
+                home: dir.join("home"),
+                ..Config::default()
+            }),
+            store: Arc::new(Mutex::new(Store::open_in_memory().unwrap())),
+            memory: Arc::new(MemoryStore::new(dir.join("MEMORY.md"), dir.join("USER.md"))),
+            http: crate::llm::http_client().unwrap(),
+            session_id: "test".into(),
+        }
+    }
+
+    #[test]
+    fn skill_manage_creates_patches_and_deletes_a_skill() {
+        let dir = std::env::temp_dir().join(format!("axo-skill-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(dir.join("home/skills")).unwrap();
+        let shared = skill_shared(&dir);
+
+        let create = serde_json::json!({"operations": [{
+            "name": "wa-nota",
+            "action": "create",
+            "category": "devops",
+            "content": "---\nname: wa-nota\ndescription: Use when sending a nota over WhatsApp.\n---\n\n# Nota\n"
+        }]});
+        let report = skill_manage(&create, &shared).unwrap();
+        assert!(report.contains("created devops/wa-nota/SKILL.md"), "{report}");
+        let file = dir.join("home/skills/devops/wa-nota/SKILL.md");
+        assert!(file.exists());
+
+        let patch = serde_json::json!({"operations": [{
+            "name": "wa-nota", "action": "patch",
+            "old_string": "# Nota", "new_string": "# Nota WhatsApp"
+        }]});
+        skill_manage(&patch, &shared).unwrap();
+        assert!(std::fs::read_to_string(&file).unwrap().contains("# Nota WhatsApp"));
+
+        let delete = serde_json::json!({"operations": [{"name": "wa-nota", "action": "delete"}]});
+        skill_manage(&delete, &shared).unwrap();
+        assert!(!file.exists());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn skill_manage_rolls_the_batch_back_when_one_operation_fails() {
+        let dir = std::env::temp_dir().join(format!("axo-skill-rb-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(dir.join("home/skills")).unwrap();
+        let shared = skill_shared(&dir);
+
+        let batch = serde_json::json!({"operations": [
+            {"name": "first", "action": "create", "content": "---\nname: first\n---\n"},
+            {"name": "second", "action": "patch", "old_string": "x", "new_string": "y"}
+        ]});
+        let error = skill_manage(&batch, &shared).unwrap_err().to_string();
+        assert!(error.contains("rolled back"), "{error}");
+        assert!(!dir.join("home/skills/first").exists(), "the first create must be undone");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn skill_manage_rejects_names_hermes_would_reject() {
+        let dir = std::env::temp_dir().join(format!("axo-skill-name-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(dir.join("home/skills")).unwrap();
+        let shared = skill_shared(&dir);
+        let bad = serde_json::json!({"operations": [{"name": "Bad Name", "action": "create", "content": "x"}]});
+        let error = skill_manage(&bad, &shared).unwrap_err().to_string();
+        assert!(error.contains("not a valid skill name"), "{error}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn children_lose_delegation_memory_and_todo() {
+        let config = Arc::new(Config::default());
+        let child = crate::agent::Agent::new_child(config, "parent-sub1", crate::prompt::Platform::Web).unwrap();
+        let names = child.registry.names();
+        for blocked in CHILD_BLOCKED_TOOLS {
+            assert!(!names.iter().any(|name| name == blocked), "{blocked} must not reach a child");
+        }
+        assert!(names.iter().any(|name| name == "terminal"));
     }
 
     #[test]

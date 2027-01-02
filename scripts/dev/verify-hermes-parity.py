@@ -37,6 +37,8 @@ SCHEMA_SOURCES = {
     "skill_view": "tools/skills_tool.py:SKILL_VIEW_SCHEMA",
     "session_search": "tools/session_search_tool.py:SESSION_SEARCH_SCHEMA",
     "todo_list": "tools/todo_tool.py:TODO_SCHEMA",
+    "skill_manage": "tools/skill_manager_tool.py:SKILL_MANAGE_SCHEMA",
+    "delegate_task": "tools/delegate_task_tool.py:DELEGATE_TASK_SCHEMA",
 }
 
 REBRAND = [("Hermes Agent", "AXO AGENT"), ("Hermes terminal UI", "AXO terminal UI")]

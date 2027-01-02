@@ -8,6 +8,7 @@ pub mod agent;
 pub mod axollm;
 pub mod compact;
 pub mod config;
+pub mod gateway;
 pub mod llm;
 pub mod memory;
 pub mod prompt;

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, type EngineInfo, type ToolInfo } from "../lib/api";
+import { api, type EngineInfo, type GatewayView, type ToolInfo } from "../lib/api";
 import { Select } from "../components/Select";
 import type { Settings } from "../lib/settings";
 
@@ -29,6 +29,15 @@ export function SettingsPage({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [gateway, setGateway] = useState<GatewayView | null>(null);
+  const [tgToken, setTgToken] = useState("");
+  const [tgAllow, setTgAllow] = useState("");
+  const [tgEnabled, setTgEnabled] = useState(false);
+  const [waPhoneId, setWaPhoneId] = useState("");
+  const [waVerify, setWaVerify] = useState("");
+  const [waToken, setWaToken] = useState("");
+  const [waAllow, setWaAllow] = useState("");
+  const [waEnabled, setWaEnabled] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -42,9 +51,56 @@ export function SettingsPage({
     }
   }, []);
 
+  const loadGateway = useCallback(async () => {
+    try {
+      const view = await api.gateway();
+      setGateway(view);
+      setTgEnabled(view.telegram.enabled);
+      setTgAllow(view.telegram.allow.join(", "));
+      setWaEnabled(view.whatsapp.enabled);
+      setWaPhoneId(view.whatsapp.phone_number_id);
+      setWaAllow(view.whatsapp.allow.join(", "));
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }, []);
+
   useEffect(() => {
     void load();
-  }, [load]);
+    void loadGateway();
+  }, [load, loadGateway]);
+
+  async function saveGateway() {
+    setBusy(true);
+    setNotice(null);
+    setError(null);
+    const list = (raw: string) =>
+      raw
+        .split(/[,\s]+/)
+        .map((item) => item.trim())
+        .filter(Boolean);
+    try {
+      await api.saveGateway({
+        telegram: { enabled: tgEnabled, token: tgToken.trim(), allow: list(tgAllow) },
+        whatsapp: {
+          enabled: waEnabled,
+          verify_token: waVerify.trim(),
+          access_token: waToken.trim(),
+          phone_number_id: waPhoneId.trim(),
+          allow: list(waAllow),
+        },
+      });
+      setTgToken("");
+      setWaVerify("");
+      setWaToken("");
+      setNotice("Gateway disimpan.");
+      await loadGateway();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function apply(body: { model?: string; api_key?: string; base_url?: string }) {
     setBusy(true);
@@ -164,6 +220,102 @@ export function SettingsPage({
               <span className="hx-tool-desc">{tool.description}</span>
             </div>
           ))}
+        </div>
+      </div>
+
+      <div className="hx-form">
+        <div className="hx-actions" style={{ justifyContent: "space-between" }}>
+          <strong>Gateway chat</strong>
+          <span className={`hx-badge${gateway?.telegram.polling ? " ok" : ""}`}>
+            {gateway?.telegram.polling ? "Telegram polling" : "Telegram diam"}
+          </span>
+        </div>
+        <p className="hx-hint" style={{ margin: 0 }}>
+          Kendalikan AXO AGENT dari chat. Setiap chat punya sesi sendiri; perintah terminal dan tool berjalan di
+          perangkat ini.
+        </p>
+
+        <strong>Telegram</strong>
+        <div className="hx-field">
+          <span>Bot token (dari @BotFather)</span>
+          <input
+            className="hx-input"
+            type="password"
+            placeholder={gateway?.telegram.token_set ? `tersimpan ${gateway.telegram.token_hint}` : "123456:ABC…"}
+            value={tgToken}
+            onChange={(event) => setTgToken(event.target.value)}
+          />
+        </div>
+        <div className="hx-field">
+          <span>Chat id yang boleh bicara (pisahkan koma, kosong = chat pertama)</span>
+          <input
+            className="hx-input"
+            placeholder="123456789"
+            value={tgAllow}
+            onChange={(event) => setTgAllow(event.target.value)}
+          />
+        </div>
+        <div className="hx-chip-row">
+          <button className={`hx-chip${tgEnabled ? " on" : ""}`} onClick={() => setTgEnabled(!tgEnabled)}>
+            {tgEnabled ? "Telegram aktif" : "Telegram mati"}
+          </button>
+        </div>
+
+        <strong>WhatsApp (Cloud API)</strong>
+        <div className="hx-field">
+          <span>Phone number id</span>
+          <input
+            className="hx-input"
+            placeholder="109876543210"
+            value={waPhoneId}
+            onChange={(event) => setWaPhoneId(event.target.value)}
+          />
+        </div>
+        <div className="hx-field">
+          <span>Verify token webhook</span>
+          <input
+            className="hx-input"
+            type="password"
+            placeholder={gateway?.whatsapp.verify_token_set ? "tersimpan" : "token rahasia pilihanmu"}
+            value={waVerify}
+            onChange={(event) => setWaVerify(event.target.value)}
+          />
+        </div>
+        <div className="hx-field">
+          <span>Access token (permanent)</span>
+          <input
+            className="hx-input"
+            type="password"
+            placeholder={gateway?.whatsapp.access_token_set ? `tersimpan ${gateway.whatsapp.access_token_hint}` : "EAAG…"}
+            value={waToken}
+            onChange={(event) => setWaToken(event.target.value)}
+          />
+        </div>
+        <div className="hx-field">
+          <span>Nomor yang boleh bicara (pisahkan koma)</span>
+          <input
+            className="hx-input"
+            placeholder="628123456789"
+            value={waAllow}
+            onChange={(event) => setWaAllow(event.target.value)}
+          />
+        </div>
+        <div className="hx-chip-row">
+          <button className={`hx-chip${waEnabled ? " on" : ""}`} onClick={() => setWaEnabled(!waEnabled)}>
+            {waEnabled ? "WhatsApp aktif" : "WhatsApp mati"}
+          </button>
+        </div>
+        <p className="hx-hint" style={{ margin: 0 }}>
+          Webhook WhatsApp: <code>{gateway?.webhook_path ?? "/api/gateway/whatsapp/webhook"}</code> — isi URL ini di
+          Meta for Developers. WhatsApp hanya bisa membalas bila perangkat dapat diakses dari internet.
+        </p>
+        <div className="hx-actions">
+          <button className="hx-btn primary" disabled={busy} onClick={() => void saveGateway()}>
+            Simpan gateway
+          </button>
+          <button className="hx-btn" disabled={busy} onClick={() => void loadGateway()}>
+            Muat ulang status
+          </button>
         </div>
       </div>
 

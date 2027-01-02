@@ -125,10 +125,32 @@ impl RuntimeSettings {
 
 impl Agent {
     pub fn new(config: Arc<Config>, session_id: impl Into<String>, platform: Platform) -> Result<Self> {
+        Self::build(config, session_id, platform, None)
+    }
+
+    /// A subagent: same prompt and loop, but its own conversation, and a toolset
+    /// without the tools Hermes keeps from children (delegate_task, memory, todo).
+    pub fn new_child(config: Arc<Config>, session_id: impl Into<String>, platform: Platform) -> Result<Self> {
+        let blocked = crate::tools::CHILD_BLOCKED_TOOLS;
+        let allowed: Vec<String> = Registry::new(config.tools.as_deref())
+            .names()
+            .iter()
+            .filter(|name| !blocked.contains(&name.as_str()))
+            .cloned()
+            .collect();
+        Self::build(config, session_id, platform, Some(allowed))
+    }
+
+    fn build(
+        config: Arc<Config>,
+        session_id: impl Into<String>,
+        platform: Platform,
+        only: Option<Vec<String>>,
+    ) -> Result<Self> {
         config.prepare().context("prepare AXO home")?;
         let store = Arc::new(Mutex::new(Store::open(&config.database_path())?));
         let memory = Arc::new(MemoryStore::new(config.memory_path(), config.user_path()));
-        let registry = Registry::new(config.tools.as_deref());
+        let registry = Registry::new(only.as_deref().or(config.tools.as_deref()));
         let llm = AxoLlm::new(&config)?;
         let runtime = RuntimeSettings::from_config(&config).with_saved(&config.home);
         let mut agent = Self {

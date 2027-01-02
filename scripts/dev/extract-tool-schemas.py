@@ -9,6 +9,17 @@ import json
 import sys
 from pathlib import Path
 
+# delegate_task is the only schema Hermes rewrites per call. AXO joins parallel
+# children inside the call, so it ships Hermes' own "one-shot" variant:
+# same structure minus live control (action/subagent_id/message) and `group`,
+# and the delivery paragraph replaced by the joined wording. Everything else is
+# byte-identical.
+DELEGATE_ONESHOT = {
+    "path": "tools/delegate_task_tool.py",
+    "drop_params": ("action", "subagent_id", "message"),
+    "drop_task_fields": ("group",),
+}
+
 TARGETS = {
     "tools/terminal_tool.py": ["TERMINAL_SCHEMA"],
     "tools/builtin/files/tool.py": [
@@ -23,11 +34,32 @@ TARGETS = {
     "tools/skill_manager_tool.py": ["SKILL_MANAGE_SCHEMA"],
     "tools/session_search_tool.py": ["SESSION_SEARCH_SCHEMA"],
     "tools/todo_tool.py": ["TODO_SCHEMA"],
+    "tools/delegate_task_tool.py": ["DELEGATE_TASK_SCHEMA"],
 }
 
 
 class Unresolved(Exception):
     pass
+
+
+# Schema fragments Hermes builds with tiny local helpers. Each entry mirrors the
+# helper's body so the extracted dict is byte-identical to what the model sees.
+def _p(type_, description, **extra):
+    """tools/delegate_task_tool.py:_p"""
+    return {"type": type_, **extra, "description": description}
+
+
+def _op_schema(action, props, required):
+    """tools/skill_manager_tool.py:_op_schema (one per-action branch)."""
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {"name": {"type": "string"}, "action": {"type": "string", "enum": [action]}, **props},
+        "required": ["name", "action", *required],
+    }
+
+
+BUILDERS = {"_p": _p, "_op_schema": _op_schema}
 
 
 def const_value(node, consts, depth=0):
@@ -67,6 +99,12 @@ def const_value(node, consts, depth=0):
         return -const_value(node.operand, consts, depth + 1)
     if isinstance(node, ast.Call) and not node.args and not node.keywords and isinstance(node.func, ast.Name):
         return _zero_arg_function_return(ROOT_TREE, node.func.id, consts)
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+        builder = BUILDERS.get(node.func.id)
+        if builder is not None:
+            args = [const_value(arg, consts, depth + 1) for arg in node.args]
+            kwargs = {kw.arg: const_value(kw.value, consts, depth + 1) for kw in node.keywords if kw.arg}
+            return builder(*args, **kwargs)
     raise Unresolved(type(node).__name__)
 
 
@@ -74,6 +112,10 @@ def const_value(node, consts, depth=0):
 # platform checks. Resolved for the Linux target AXO builds for.
 OVERRIDES = {
     "FOREGROUND_MAX_TIMEOUT": 600,
+    # Imported from agent/skill_utils.py; the default width keeps the schema bytes.
+    "SKILL_PROMPT_DESC_LIMIT": 60,
+    # Imported from tools/delegate_tool_tasks.py.
+    "_MAX_TASK_IMAGES": 8,
     "DEFAULT_READ_LIMIT": 2000,
     "_MACOS_SEARCH_NOTE": "",
 }
@@ -82,9 +124,18 @@ OVERRIDES = {
 def _zero_arg_function_return(tree, name, consts):
     for stmt in tree.body:
         if isinstance(stmt, ast.FunctionDef) and stmt.name == name:
+            # Bind the signature defaults so a helper that formats a constant
+            # (`f"max {desc_limit} chars"`) resolves the same way it runs.
+            scope = dict(consts)
+            args = stmt.args
+            for arg, default in zip(args.args[len(args.args) - len(args.defaults):], args.defaults):
+                try:
+                    scope[arg.arg] = const_value(default, consts)
+                except Unresolved:
+                    pass
             for inner in stmt.body:
                 if isinstance(inner, ast.Return) and inner.value is not None:
-                    return const_value(inner.value, consts)
+                    return const_value(inner.value, scope)
     raise Unresolved(name)
 
 
@@ -127,6 +178,33 @@ def extract(root, rel_path, names):
     return found
 
 
+def oneshot_description(consts, restrictions_rule):
+    # _DESCRIPTION_HEAD still holds the raw {delivery} template.
+    head = consts["_DESCRIPTION_HEAD"].replace(
+        consts["_DESCRIPTION_DELIVERY"], consts["_ONESHOT_DESCRIPTION_DELIVERY"]
+    )
+    return head + restrictions_rule + consts["_DESCRIPTION_TAIL"]
+
+
+def apply_delegate_oneshot(tool, root):
+    tree = ast.parse((root / DELEGATE_ONESHOT["path"]).read_text(encoding="utf-8"))
+    consts = module_consts(tree)
+    # Children of a depth-1 tree cannot delegate further, so Hermes states the
+    # long list; keep its exact wording.
+    tool["description"] = oneshot_description(
+        consts, "- Children cannot call delegate_task, clarify, memory, or cronjob.\n")
+    params = tool["parameters"]
+    params["properties"] = {
+        key: value for key, value in params["properties"].items() if key not in DELEGATE_ONESHOT["drop_params"]
+    }
+    items = params["properties"]["tasks"]["items"]
+    items["properties"] = {
+        key: value for key, value in items["properties"].items() if key not in DELEGATE_ONESHOT["drop_task_fields"]
+    }
+    items["required"] = [key for key in items["required"] if key not in DELEGATE_ONESHOT["drop_task_fields"]]
+    return tool
+
+
 def main():
     root = Path(sys.argv[1])
     out_dir = Path(sys.argv[2])
@@ -142,6 +220,8 @@ def main():
             if "name" not in value or "parameters" not in value:
                 missing.append(f"{rel_path}:{name} -> incomplete")
                 continue
+            if name == "DELEGATE_TASK_SCHEMA":
+                value = apply_delegate_oneshot(value, root)
             tool = value["name"]
             (out_dir / f"{tool}.json").write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
             print(f"ok   {tool:16s} {len(json.dumps(value)):6d} B  <- {rel_path}:{name}")

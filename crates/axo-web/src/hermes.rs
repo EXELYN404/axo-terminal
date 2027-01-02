@@ -465,8 +465,11 @@ async fn set_engine(State(state): State<AppState>, headers: HeaderMap, Json(body
     }
     let mut agent = state.agent.lock().await;
     let clearing = body.api_key.as_deref().map(|key| key.trim().is_empty()).unwrap_or(false);
+    let mut saved = serde_json::json!({});
     if clearing {
         agent.set_provider(None, None, body.model.clone());
+        saved["api_key"] = serde_json::Value::Null;
+        saved["base_url"] = serde_json::Value::Null;
     } else if body.api_key.is_some() || body.base_url.is_some() {
         let base_url = body
             .base_url
@@ -474,10 +477,26 @@ async fn set_engine(State(state): State<AppState>, headers: HeaderMap, Json(body
             .filter(|value| !value.trim().is_empty())
             .or_else(|| state.config.base_url.clone());
         let api_key = body.api_key.clone().or_else(|| state.config.api_key.clone());
-        agent.set_provider(base_url, api_key, body.model.clone());
+        agent.set_provider(base_url.clone(), api_key.clone(), body.model.clone());
+        if let Some(key) = api_key {
+            saved["api_key"] = serde_json::Value::String(key);
+        }
+        if let Some(url) = base_url {
+            saved["base_url"] = serde_json::Value::String(url);
+        }
     } else if let Some(model) = body.model.clone() {
         agent.llm.pin(Some(&model));
         agent.model = model;
+    }
+    if let Some(model) = body.model.clone().filter(|model| !model.trim().is_empty()) {
+        saved["model"] = serde_json::Value::String(model);
+    }
+    // Gateway and cron turns build their own agent, so the choice has to live
+    // on disk as well as in this process.
+    if let Some(object) = saved.as_object() {
+        if !object.is_empty() {
+            crate::persist_config(&state.config.home, &saved);
+        }
     }
     Json(json!({
         "provider": if agent.has_byok() { "byok" } else { "axollm" },
